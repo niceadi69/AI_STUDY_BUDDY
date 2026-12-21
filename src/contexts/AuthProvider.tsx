@@ -7,7 +7,7 @@ import {
     type ReactNode,
 } from 'react';
 import type { Session, User } from '@supabase/supabase-js';
-import { supabase } from '../../server/src/supabase';
+import { supabase } from '../supabase';
 
 interface AuthContextType {
     session: Session | null;
