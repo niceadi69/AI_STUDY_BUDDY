@@ -1,5 +1,5 @@
 import { formatDuration } from '../../services/quizEngine.ts';
-import type { QuizSession } from '../../types/study.ts';
+import type { GradedQuiz } from '../../services/quizApi.ts';
 import { Badge } from '../ui/Badge.tsx';
 import { Button } from '../ui/Button.tsx';
 import { Card } from '../ui/Card.tsx';
@@ -12,9 +12,9 @@ import {
 import { ProgressRing } from '../ui/ProgressBar.tsx';
 
 interface QuizResultsProps {
-  session: QuizSession;
-  answers: Record<string, number>;
-  durationSeconds: number;
+  result: GradedQuiz;
+  busy: boolean;
+  error: string | null;
   onRetryAll: () => void;
   onRetryMissed: () => void;
   onNewQuiz: () => void;
@@ -22,17 +22,16 @@ interface QuizResultsProps {
 }
 
 export function QuizResults({
-  session,
-  answers,
-  durationSeconds,
+  result,
+  busy,
+  error,
   onRetryAll,
   onRetryMissed,
   onNewQuiz,
   onAskTutor,
 }: QuizResultsProps) {
-  const missed = session.questions.filter((q) => answers[q.id] !== q.correctIndex);
-  const correctCount = session.questions.length - missed.length;
-  const scorePercent = Math.round((correctCount / Math.max(1, session.questions.length)) * 100);
+  const missed = result.results.filter((q) => !q.isCorrect);
+  const { correctCount, scorePercent, durationSeconds, subject, difficulty } = result;
 
   const ringColor =
     scorePercent >= 85
@@ -59,34 +58,36 @@ export function QuizResults({
           strokeWidth={11}
           color={ringColor}
           label={`${scorePercent}%`}
-          sublabel={`${correctCount}/${session.questions.length}`}
+          sublabel={`${correctCount}/${result.totalQuestions}`}
         />
 
         <div style={{ flex: '1 1 280px' }}>
           <div style={{ display: 'flex', gap: 8, marginBottom: 8, flexWrap: 'wrap' }}>
-            <Badge variant="accent">{session.subject}</Badge>
-            <Badge variant="neutral">{session.difficulty}</Badge>
+            <Badge variant="accent">{subject}</Badge>
+            <Badge variant="neutral">{difficulty}</Badge>
             <Badge variant="info">Time {formatDuration(durationSeconds)}</Badge>
           </div>
           <h2 style={{ fontSize: 24, fontWeight: 800, letterSpacing: '-0.025em' }}>{verdict}</h2>
           <p style={{ fontSize: 13.5, color: 'var(--text-muted)', marginTop: 6, lineHeight: 1.55 }}>
-            You answered <strong>{correctCount}</strong> of <strong>{session.questions.length}</strong>{' '}
+            You answered <strong>{correctCount}</strong> of <strong>{result.totalQuestions}</strong>{' '}
             questions correctly. Your dashboard mastery stats have been updated automatically.
           </p>
           <div style={{ display: 'flex', gap: 10, marginTop: 18, flexWrap: 'wrap' }}>
             {missed.length > 0 && (
-              <Button variant="primary" onClick={onRetryMissed}>
+              <Button variant="primary" disabled={busy} onClick={onRetryMissed}>
                 <RefreshIcon size={15} />
                 Retry {missed.length} Missed
               </Button>
             )}
-            <Button variant={missed.length === 0 ? 'primary' : 'secondary'} onClick={onRetryAll}>
+            <Button variant={missed.length === 0 ? 'primary' : 'secondary'} disabled={busy} onClick={onRetryAll}>
               Retake Quiz
             </Button>
-            <Button variant="secondary" onClick={onNewQuiz}>
+            <Button variant="secondary" disabled={busy} onClick={onNewQuiz}>
               New Quiz Setup
             </Button>
           </div>
+          {busy && <p role="status">Preparing quiz…</p>}
+          {error && <p role="alert" style={{ color: 'var(--danger)' }}>{error}</p>}
         </div>
       </Card>
 
@@ -100,9 +101,9 @@ export function QuizResults({
         </div>
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-          {session.questions.map((q, idx) => {
-            const chosen = answers[q.id];
-            const isRight = chosen === q.correctIndex;
+          {result.results.map((q, idx) => {
+            const chosen = q.selectedIndex;
+            const isRight = q.isCorrect;
             return (
               <div
                 key={q.id}
@@ -126,11 +127,11 @@ export function QuizResults({
                     </div>
                     <div style={{ fontSize: 12.5, color: 'var(--text-secondary)', marginTop: 5 }}>
                       Your answer:{' '}
-                      <strong>{chosen !== undefined ? q.options[chosen] : 'Skipped'}</strong>
+                      <strong>{q.type === 'short' ? q.selectedText || 'Skipped' : chosen !== null ? q.options[chosen] : 'Skipped'}</strong>
                       {!isRight && (
                         <>
                           {' '}
-                          · Correct: <strong>{q.options[q.correctIndex]}</strong>
+                          · Correct: <strong>{q.type === 'short' ? q.correctAnswer : q.options[q.correctIndex]}</strong>
                         </>
                       )}
                     </div>

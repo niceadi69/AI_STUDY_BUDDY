@@ -1,5 +1,4 @@
-import { useEffect, useRef, useState, type ChangeEvent } from 'react';
-import { SAMPLE_NOTES } from '../../data/sampleData.ts';
+import { useEffect, useRef, useState } from 'react';
 import { fetchBackendHealth, type BackendHealth } from '../../services/chatApi.ts';
 import {
   buildSummaryResultFromApi,
@@ -7,27 +6,31 @@ import {
   MIN_NOTES_CHARS,
   SummarizeApiError,
   summarizeNotesWithGroq,
+  summarizeUploadedNotes,
 } from '../../services/summarizeApi.ts';
 import type { SummaryLength, SummaryResult } from '../../types/study.ts';
+import type { CourseLink } from '../../services/courses.ts';
 import { Badge } from '../ui/Badge.tsx';
 import { Button } from '../ui/Button.tsx';
 import { Card, CardHeader } from '../ui/Card.tsx';
 import {
-  BookOpenIcon,
   CloseIcon,
   RefreshIcon,
   SparklesIcon,
   TrashIcon,
-  UploadIcon,
 } from '../ui/Icons.tsx';
 import { SummaryOutput } from './SummaryOutput.tsx';
+import { NotesUpload, type NotesSelection } from './NotesUpload.tsx';
 
 interface SummarizerPageProps {
+  documentNotes?: { title: string; text: string } | null;
+  onConsumeDocumentNotes?: () => void;
   savedSummaries: SummaryResult[];
   onRecordSummary: (summary: SummaryResult) => void;
   onDeleteSummary: (id: string) => void;
-  onGenerateQuizFromNote: (title: string, text: string) => void;
-  onAskTutorAboutNote: (title: string) => void;
+  onGenerateQuizFromNote: (title: string, text: string, course?: CourseLink, documentId?: string) => void;
+  onAskTutorAboutNote: (title: string, course?: CourseLink) => void;
+  course: CourseLink | null;
   onToast: (text: string, variant?: 'success' | 'info' | 'warning' | 'error') => void;
 }
 
@@ -38,16 +41,22 @@ const LENGTH_OPTIONS: { id: SummaryLength; label: string }[] = [
 ];
 
 export function SummarizerPage({
+  documentNotes,
+  onConsumeDocumentNotes,
   savedSummaries,
   onRecordSummary,
   onDeleteSummary,
   onGenerateQuizFromNote,
   onAskTutorAboutNote,
+  course,
   onToast,
 }: SummarizerPageProps) {
-  const [title, setTitle] = useState(SAMPLE_NOTES[0].title);
-  const [subject, setSubject] = useState(SAMPLE_NOTES[0].subject);
-  const [text, setText] = useState(SAMPLE_NOTES[0].content);
+  const [title, setTitle] = useState(documentNotes?.title ?? '');
+  const [subject, setSubject] = useState('');
+  const [text, setText] = useState(documentNotes?.text ?? '');
+  const [sourceMode, setSourceMode] = useState<'manual' | 'upload'>(documentNotes ? 'manual' : 'upload');
+  const [selection, setSelection] = useState<NotesSelection | null>(null);
+  const [progress, setProgress] = useState('');
   const [length, setLength] = useState<SummaryLength>('medium');
   const [isLoading, setIsLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -57,14 +66,18 @@ export function SummarizerPage({
   const [health, setHealth] = useState<BackendHealth | null>(null);
   const [healthChecked, setHealthChecked] = useState(false);
 
-  const fileInputRef = useRef<HTMLInputElement>(null);
   const abortRef = useRef<AbortController | null>(null);
+  const markdownInput = useRef<HTMLInputElement>(null);
 
-  const trimmedLength = text.trim().length;
-  const charCount = text.length;
-  const wordCount = text.trim().split(/\s+/).filter(Boolean).length;
-  const isOverLimit = charCount > MAX_NOTES_CHARS;
-  const isNearLimit = charCount > MAX_NOTES_CHARS * 0.85 && !isOverLimit;
+  const activeText = sourceMode === 'upload' ? selection?.text ?? '' : text;
+  const trimmedLength = activeText.trim().length;
+  const charCount = activeText.length;
+  const wordCount = activeText.trim().split(/\s+/).filter(Boolean).length;
+  const isOverLimit = sourceMode === 'manual' && charCount > MAX_NOTES_CHARS;
+  const isNearLimit = sourceMode === 'manual' && charCount > MAX_NOTES_CHARS * 0.85 && !isOverLimit;
+  const uploading = selection?.status === 'uploading' || selection?.status === 'processing';
+
+  useEffect(() => { if (documentNotes) onConsumeDocumentNotes?.(); }, [documentNotes, onConsumeDocumentNotes]);
 
   useEffect(() => {
     let active = true;
@@ -86,49 +99,6 @@ export function SummarizerPage({
     });
   };
 
-  const handleLoadSample = (sampleId: string) => {
-    const note = SAMPLE_NOTES.find((n) => n.id === sampleId);
-    if (!note) return;
-    setTitle(note.title);
-    setSubject(note.subject);
-    setText(note.content);
-    setErrorMsg(null);
-    onToast(`Loaded sample: ${note.title}`, 'info');
-  };
-
-  const handleFileUpload = (e: ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    if (file.size > 200_000) {
-      setErrorMsg('Please import a text file smaller than 200 KB.');
-      onToast('File is too large to summarize', 'warning');
-      e.target.value = '';
-      return;
-    }
-    const reader = new FileReader();
-    reader.onload = () => {
-      const content = typeof reader.result === 'string' ? reader.result : '';
-      if (!content.trim()) {
-        setErrorMsg('The selected file appears empty.');
-        onToast('The selected file appears empty', 'warning');
-        return;
-      }
-      setTitle(file.name.replace(/\.(txt|md)$/i, ''));
-      setText(content);
-      setErrorMsg(null);
-      if (content.length > MAX_NOTES_CHARS) {
-        onToast(
-          `Imported ${file.name} (exceeds ${MAX_NOTES_CHARS.toLocaleString()} chars — please trim before summarizing)`,
-          'warning',
-        );
-      } else {
-        onToast(`Imported ${file.name}`, 'success');
-      }
-    };
-    reader.readAsText(file);
-    e.target.value = '';
-  };
-
   const handleSummarize = async () => {
     setErrorMsg(null);
 
@@ -144,7 +114,7 @@ export function SummarizerPage({
       onToast(msg, 'warning');
       return;
     }
-    if (charCount > MAX_NOTES_CHARS) {
+    if (isOverLimit) {
       const msg = `Your notes are ${charCount.toLocaleString()} characters long. Please shorten them to ${MAX_NOTES_CHARS.toLocaleString()} characters or fewer.`;
       setErrorMsg(msg);
       onToast(msg, 'warning');
@@ -158,13 +128,16 @@ export function SummarizerPage({
     setIsLoading(true);
     try {
       const payload = {
-        notes: text.trim(),
+        notes: activeText.trim(),
         length,
         title: title.trim() || undefined,
         subject: subject.trim() || undefined,
       };
-      const apiData = await summarizeNotesWithGroq(payload, controller.signal);
-      const result = buildSummaryResultFromApi(payload, apiData);
+      const apiData = sourceMode === 'upload'
+        ? await summarizeUploadedNotes(payload, controller.signal, setProgress)
+        : await summarizeNotesWithGroq(payload, controller.signal);
+      const result = { ...buildSummaryResultFromApi(payload, apiData), course: course ?? undefined,
+        sourceDocumentId: sourceMode === 'upload' ? selection?.documentId : undefined };
 
       setCurrentSummary(result);
       onRecordSummary(result);
@@ -178,11 +151,12 @@ export function SummarizerPage({
       const message =
         error instanceof SummarizeApiError
           ? error.message
-          : 'Could not generate a summary right now. Please try again.';
+          : error instanceof Error ? error.message : 'Could not generate a summary right now. Please try again.';
       setErrorMsg(message);
       onToast(message, 'error');
     } finally {
       setIsLoading(false);
+      setProgress('');
     }
   };
 
@@ -191,6 +165,7 @@ export function SummarizerPage({
     setTitle('');
     setSubject('');
     setText('');
+    setSelection(null);
     setErrorMsg(null);
     onToast('Notes cleared', 'info');
   };
@@ -215,7 +190,7 @@ export function SummarizerPage({
         >
           <CardHeader
             title="Study Notes Input"
-            subtitle="Paste lecture notes, load a sample, or import a .txt / .md file"
+            subtitle="Upload lecture notes or paste your own text"
             action={
               <div style={{ display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap' }}>
                 {statusBadge}
@@ -230,47 +205,23 @@ export function SummarizerPage({
                     <RefreshIcon size={14} />
                   </Button>
                 )}
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  accept=".txt,.md,text/plain,text/markdown"
-                  className="sr-only"
-                  onChange={handleFileUpload}
-                />
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onClick={() => fileInputRef.current?.click()}
-                >
-                  <UploadIcon size={14} />
-                  Import
-                </Button>
               </div>
             }
           />
 
-          {/* Quick sample loaders */}
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 7 }}>
-            {SAMPLE_NOTES.map((sample) => (
-              <button
-                key={sample.id}
-                type="button"
-                onClick={() => handleLoadSample(sample.id)}
-                className="btn btn-sm btn-soft"
-              >
-                <BookOpenIcon size={13} />
-                {sample.tag}
-              </button>
-            ))}
+          <div className="segmented notes-source-toggle" role="group" aria-label="Notes source">
+            <button type="button" disabled={isLoading || uploading} className={`segmented-item ${sourceMode === 'upload' ? 'active' : ''}`}
+              onClick={() => { setSourceMode('upload'); setErrorMsg(null); }}>Upload file</button>
+            <button type="button" disabled={isLoading || uploading} className={`segmented-item ${sourceMode === 'manual' ? 'active' : ''}`}
+              onClick={() => { setSourceMode('manual'); setErrorMsg(null); }}>Paste notes</button>
           </div>
+          {sourceMode === 'upload' && <NotesUpload selection={selection} course={course} disabled={isLoading}
+            onChange={(next) => {
+              setSelection(next); setErrorMsg(null);
+              if (next?.status === 'ready' && !title.trim()) setTitle(next.name.replace(/\.(pdf|docx|txt)$/i, '').slice(0, 120));
+            }} />}
 
-          <div
-            style={{
-              display: 'grid',
-              gridTemplateColumns: 'minmax(0, 1fr) minmax(110px, 140px)',
-              gap: 10,
-            }}
-          >
+          <div className="notes-metadata">
             <div>
               <label className="field-label" htmlFor="note-title">
                 Note Title <span style={{ color: 'var(--text-subtle)', fontWeight: 400 }}>(optional)</span>
@@ -281,7 +232,7 @@ export function SummarizerPage({
                 maxLength={120}
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
-                placeholder="e.g., Week 7 Neural Networks"
+                placeholder="Notes title"
               />
             </div>
             <div>
@@ -294,12 +245,23 @@ export function SummarizerPage({
                 maxLength={80}
                 value={subject}
                 onChange={(e) => setSubject(e.target.value)}
-                placeholder="CS 320"
+                placeholder="Subject"
               />
             </div>
           </div>
 
-          <div>
+          {sourceMode === 'manual' && <div>
+            <input ref={markdownInput} type="file" accept=".md,text/markdown" hidden onChange={(e) => {
+              const file = e.target.files?.[0]; e.target.value = '';
+              if (!file) return;
+              if (!/\.md$/i.test(file.name) || file.size > 200_000) {
+                setErrorMsg('Choose a Markdown file smaller than 200 KB.'); return;
+              }
+              void file.text().then((content) => {
+                if (!content.trim()) { setErrorMsg('The selected file appears empty.'); return; }
+                setText(content); setTitle(file.name.replace(/\.md$/i, '').slice(0, 120)); setErrorMsg(null);
+              }).catch(() => setErrorMsg('Could not read the Markdown file.'));
+            }} />
             <div
               style={{
                 display: 'flex',
@@ -347,7 +309,8 @@ export function SummarizerPage({
               Pasted notes are treated strictly as untrusted study text and summarized into structured
               JSON via Groq.
             </div>
-          </div>
+            <Button variant="ghost" size="sm" onClick={() => markdownInput.current?.click()}>Import Markdown</Button>
+          </div>}
 
           {/* Inline validation / API error message */}
           {errorMsg && (
@@ -444,20 +407,20 @@ export function SummarizerPage({
               variant="primary"
               size="lg"
               style={{ flex: '1 1 200px' }}
-              disabled={isLoading || isOverLimit}
+              disabled={isLoading || isOverLimit || (sourceMode === 'upload' && selection?.status !== 'ready')}
               onClick={() => void handleSummarize()}
             >
               <SparklesIcon size={17} />
               {isLoading
-                ? 'Summarizing with Groq…'
-                : currentSummary && currentSummary.sourceText === text.trim()
+                ? progress || 'Summarizing with Groq…'
+                : currentSummary && currentSummary.sourceText === activeText.trim()
                   ? 'Summarize Again'
                   : 'Summarize Notes'}
             </Button>
             <Button
               variant="ghost"
               size="lg"
-              disabled={!text && !title && !errorMsg}
+              disabled={isLoading || uploading || (!text && !title && !errorMsg && !selection)}
               onClick={handleClear}
             >
               Clear
@@ -472,8 +435,9 @@ export function SummarizerPage({
           canResummarize={!isLoading && trimmedLength >= MIN_NOTES_CHARS && !isOverLimit}
           onResummarize={() => void handleSummarize()}
           onCopyToast={(msg) => onToast(msg, 'success')}
-          onGenerateQuizFromNote={onGenerateQuizFromNote}
-          onAskTutorAboutNote={onAskTutorAboutNote}
+          onGenerateQuizFromNote={(title, text, documentId) =>
+            onGenerateQuizFromNote(title, text, currentSummary?.course, documentId)}
+          onAskTutorAboutNote={(title) => onAskTutorAboutNote(title, currentSummary?.course)}
         />
       </div>
 

@@ -12,12 +12,14 @@ export interface ChatApiRequest {
   mode: TutorMode;
   subject?: string;
   history: Pick<ChatMessage, 'role' | 'content'>[];
+  documentIds?: string[];
 }
 
 export interface ChatApiResponse {
   reply: string;
   model: string;
   provider: 'groq';
+  documentNames?: string[];
   usage?: {
     promptTokens: number;
     completionTokens: number;
@@ -107,6 +109,7 @@ export async function sendChatToGroq(
     reply: data.reply,
     model: typeof data.model === 'string' ? data.model : 'groq',
     provider: 'groq',
+    documentNames: Array.isArray(data.documentNames) ? data.documentNames : undefined,
     usage: data.usage,
   };
 }

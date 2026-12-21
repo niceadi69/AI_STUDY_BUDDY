@@ -102,7 +102,7 @@ export function ChatComposer({
           value={value}
           onChange={(e) => onChange(e.target.value)}
           onKeyDown={handleKeyDown}
-          placeholder="Ask Lumina to explain a concept, compare ideas, or build a study plan..."
+          placeholder="Ask a question about your studies..."
           aria-label="Message AI tutor"
           style={{
             flex: 1,

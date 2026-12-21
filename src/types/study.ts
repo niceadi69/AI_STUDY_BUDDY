@@ -1,4 +1,6 @@
-export type NavRoute = 'dashboard' | 'chat' | 'summarizer' | 'quiz';
+import type { CourseLink } from '../services/courses.ts';
+
+export type NavRoute = 'dashboard' | 'chat' | 'summarizer' | 'quiz' | 'flashcards' | 'planner' | 'documents';
 
 export type ThemeMode = 'light' | 'dark';
 
@@ -12,7 +14,7 @@ export type QuizDifficulty = 'easy' | 'medium' | 'hard';
 
 export type QuizQuestionType = 'mcq' | 'tf';
 
-export type QuizSourceMode = 'topic' | 'notes';
+export type QuizSourceMode = 'notes' | 'handout';
 
 export interface UserProfile {
   name: string;
@@ -79,6 +81,8 @@ export interface ChatThread {
   updatedAt: string;
   mode: TutorMode;
   messages: ChatMessage[];
+  course?: CourseLink;
+  documentIds?: string[];
 }
 
 export interface FlashcardPair {
@@ -97,6 +101,7 @@ export interface SummaryResult {
   title: string;
   subject: string;
   sourceText: string;
+  sourceDocumentId?: string;
   overview: string;
   keyPoints: string[];
   keyTerms: { term: string; definition: string }[];
@@ -112,14 +117,7 @@ export interface SummaryResult {
   createdAt: string;
   model?: string;
   provider?: 'groq' | 'local';
-}
-
-export interface SampleNote {
-  id: string;
-  title: string;
-  subject: string;
-  tag: string;
-  content: string;
+  course?: CourseLink;
 }
 
 export interface QuizQuestion {
@@ -153,6 +151,7 @@ export interface QuizAttempt {
   totalQuestions: number;
   durationSeconds: number;
   completedAt: string;
+  course?: CourseLink;
 }
 
 export interface ToastMessage {
@@ -160,3 +159,4 @@ export interface ToastMessage {
   text: string;
   variant: 'success' | 'info' | 'warning' | 'error';
 }
+

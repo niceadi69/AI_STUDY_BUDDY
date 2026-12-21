@@ -4,6 +4,7 @@ import type {
   SummaryLength,
   SummaryResult,
 } from '../types/study.ts';
+import { MAX_UPLOADED_NOTES_CHARS, splitNotes } from './notesChunks.ts';
 
 export const MIN_NOTES_CHARS = 30;
 export const MAX_NOTES_CHARS = 24000;
@@ -148,6 +149,46 @@ export async function summarizeNotesWithGroq(
 
 function countWords(text: string): number {
   return text.trim().split(/\s+/).filter(Boolean).length;
+}
+
+function sectionNotes(summary: SummarizeApiResponse): string {
+  return [
+    summary.summary, ...summary.importantPoints,
+    ...summary.keyDefinitions.map((d) => d.term + ': ' + d.definition),
+    ...summary.takeaways,
+    ...summary.difficultConcepts.map((c) => c.concept + ': ' + c.simpleExplanation),
+  ].join('\n');
+}
+
+/** Summarize every section of a long upload, then combine the section summaries. */
+export async function summarizeUploadedNotes(
+  input: SummarizeApiRequest, signal: AbortSignal, onProgress: (message: string) => void,
+): Promise<SummarizeApiResponse> {
+  if (input.notes.length > MAX_UPLOADED_NOTES_CHARS) {
+    throw new Error('This upload contains more than 120,000 characters of text. Split it into smaller notes files.');
+  }
+  if (input.notes.length <= MAX_NOTES_CHARS) {
+    onProgress('Generating summary…');
+    return summarizeNotesWithGroq(input, signal);
+  }
+  let notes = input.notes;
+  for (let round = 0; notes.length > MAX_NOTES_CHARS && round < 4; round++) {
+    const chunks = splitNotes(notes, 20_000);
+    if (chunks.length > 1 && chunks[chunks.length - 1].length < MIN_NOTES_CHARS) {
+      const tail = chunks.pop();
+      chunks[chunks.length - 1] += ' ' + tail;
+    }
+    const sections: string[] = [];
+    for (let i = 0; i < chunks.length; i++) {
+      onProgress(`Summarizing ${round ? 'combined sections' : 'notes'} ${i + 1} of ${chunks.length}…`);
+      const summary = await summarizeNotesWithGroq({ ...input, notes: chunks[i], length: 'short' }, signal);
+      sections.push(sectionNotes(summary));
+    }
+    notes = sections.join('\n\n');
+  }
+  if (notes.length > MAX_NOTES_CHARS) throw new Error('The sections could not be combined. Please split the file into smaller notes.');
+  onProgress('Combining sections…');
+  return summarizeNotesWithGroq({ ...input, notes }, signal);
 }
 
 export function buildSummaryResultFromApi(

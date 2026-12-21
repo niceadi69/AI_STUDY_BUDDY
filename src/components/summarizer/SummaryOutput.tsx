@@ -20,7 +20,7 @@ interface SummaryOutputProps {
   canResummarize: boolean;
   onResummarize: () => void;
   onCopyToast: (msg: string) => void;
-  onGenerateQuizFromNote: (title: string, text: string) => void;
+  onGenerateQuizFromNote: (title: string, text: string, documentId?: string) => void;
   onAskTutorAboutNote: (title: string) => void;
 }
 
@@ -250,7 +250,7 @@ export function SummaryOutput({
           <div style={{ display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap', marginBottom: 7 }}>
             <Badge variant="accent">{summary.subject}</Badge>
             <Badge variant={summary.provider === 'groq' ? 'success' : 'neutral'}>
-              {summary.provider === 'groq' ? 'Groq AI' : 'Sample'}
+              {summary.provider === 'groq' ? 'Groq AI' : 'Saved summary'}
             </Badge>
             {compressionPct >= 10 && <Badge variant="info">−{compressionPct}% shorter</Badge>}
           </div>
@@ -545,7 +545,7 @@ export function SummaryOutput({
         <Button
           variant="primary"
           size="sm"
-          onClick={() => onGenerateQuizFromNote(summary.title, summary.sourceText)}
+          onClick={() => onGenerateQuizFromNote(summary.title, summary.sourceText, summary.sourceDocumentId)}
         >
           <BrainIcon size={15} />
           Quiz Me on These Notes

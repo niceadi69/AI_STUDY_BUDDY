@@ -1,4 +1,5 @@
 import type { NavRoute, StudyStats, UserProfile } from '../../types/study.ts';
+import { formatStudyTime } from '../../services/studyProgress.ts';
 import {
   BrainIcon,
   CloseIcon,
@@ -6,6 +7,7 @@ import {
   FileTextIcon,
   FlameIcon,
   MessageIcon,
+  LayersIcon,
   SettingsIcon,
   SparklesIcon,
 } from '../ui/Icons.tsx';
@@ -17,6 +19,7 @@ interface SidebarProps {
   mobileOpen: boolean;
   onCloseMobile: () => void;
   profile: UserProfile;
+  userEmail?: string;
   stats: StudyStats;
   savedSummariesCount: number;
   quizAttemptsCount: number;
@@ -29,6 +32,9 @@ const NAV_ITEMS: { id: NavRoute; label: string; description: string; icon: typeo
   { id: 'chat', label: 'AI Tutor', description: 'Interactive chat', icon: MessageIcon },
   { id: 'summarizer', label: 'Notes Summarizer', description: 'Extract & flashcards', icon: FileTextIcon },
   { id: 'quiz', label: 'Quiz Generator', description: 'Practice & review', icon: BrainIcon },
+  { id: 'flashcards', label: 'Flashcards', description: 'Spaced repetition', icon: LayersIcon },
+  { id: 'planner', label: 'Study Planner', description: 'Goals & schedules', icon: FlameIcon },
+  { id: 'documents', label: 'Documents', description: 'Study materials', icon: FileTextIcon },
 ];
 
 export function Sidebar({
@@ -37,6 +43,7 @@ export function Sidebar({
   mobileOpen,
   onCloseMobile,
   profile,
+  userEmail,
   stats,
   savedSummariesCount,
   quizAttemptsCount,
@@ -211,7 +218,7 @@ export function Sidebar({
             </div>
             <ProgressBar value={dailyPct} color="var(--accent-primary)" height={6} />
             <div style={{ fontSize: 11.5, color: 'var(--text-secondary)', marginTop: 7 }}>
-              <strong className="tabular-nums">{stats.todayMinutes}</strong> of {profile.dailyGoalMinutes} min goal today
+              <strong className="tabular-nums">{formatStudyTime(stats.todayMinutes)}</strong> of {profile.dailyGoalMinutes} min goal today
             </div>
           </div>
 
@@ -273,7 +280,7 @@ export function Sidebar({
                   whiteSpace: 'nowrap',
                 }}
               >
-                {profile.semester}
+                {userEmail || profile.semester}
               </div>
             </div>
             <span style={{ color: 'var(--text-subtle)', display: 'flex' }}>

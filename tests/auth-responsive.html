@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Auth responsive layout checks</title>
+<body>
+<pre id="results">Running…</pre>
+<iframe id="app" src="/" title="Study Buddy layout preview" style="border:0; display:block"></iframe>
+<script type="module">
+  const frame = document.getElementById('app');
+  const output = document.getElementById('results');
+  const results = [];
+  const wait = () => new Promise((resolve) => setTimeout(resolve, 100));
+  async function find(selector) {
+    for (let i = 0; i < 100; i++) {
+      const element = frame.contentDocument?.querySelector(selector);
+      if (element) return element;
+      await wait();
+    }
+    throw new Error('Timed out waiting for ' + selector);
+  }
+  try {
+    await find('.auth-card');
+    for (const page of ['login', 'signup']) {
+      for (const [width, height] of [[320, 700], [375, 760], [768, 1024], [1024, 768], [1440, 900], [375, 320], [768, 400]]) {
+        frame.style.width = width + 'px';
+        frame.style.height = height + 'px';
+        await wait();
+        const doc = frame.contentDocument;
+        const card = doc.querySelector('.auth-card');
+        const bounds = card.getBoundingClientRect();
+        const viewport = doc.documentElement.clientWidth;
+        const controls = [...card.querySelectorAll('input, button')];
+        const message = doc.createElement('p');
+        message.className = 'auth-error';
+        message.textContent = 'A'.repeat(180);
+        card.append(message);
+        const wraps = message.scrollWidth <= message.clientWidth && card.scrollWidth <= card.clientWidth;
+        message.remove();
+        const lastControl = controls[controls.length - 1];
+        lastControl.scrollIntoView({ block: 'nearest' });
+        const lastBounds = lastControl.getBoundingClientRect();
+        const fits = bounds.left >= -1 && bounds.right <= viewport + 1 &&
+          wraps && lastBounds.top >= -1 && lastBounds.bottom <= frame.contentWindow.innerHeight + 1 &&
+          controls.every((el) => {
+            const r = el.getBoundingClientRect();
+            return r.left >= -1 && r.right <= viewport + 1 &&
+              (el.tagName !== 'BUTTON' || r.height >= 44);
+          }) && doc.documentElement.scrollWidth <= viewport;
+        results.push(page + ' ' + width + '×' + height + ': ' + (fits ? 'PASS' : 'FAIL'));
+      }
+      if (page === 'login') {
+        frame.contentDocument.querySelector('.auth-switch button').click();
+        await find('#signup-email');
+      }
+    }
+  } catch (error) { results.push('ERROR: ' + error.message); }
+  output.textContent = results.join('\n');
+  document.title = results.some((r) => /FAIL|ERROR/.test(r)) ? 'FAIL' : 'PASS';
+  frame.remove();
+</script>
+</body>
+</html>

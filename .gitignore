@@ -15,12 +15,14 @@ dist-ssr
 # Environment files & secrets
 .env
 .env.*
+.env.local
 !.env.example
 server/.env
 server/.env.*
 !server/.env.example
 server/node_modules
 server/dist
+server/data/documents/
 
 # Editor directories and files
 .vscode/*

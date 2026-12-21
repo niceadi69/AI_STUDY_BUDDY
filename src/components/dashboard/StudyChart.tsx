@@ -5,28 +5,28 @@ import { Badge } from '../ui/Badge.tsx';
 interface StudyChartProps {
   labels: string[];
   values: number[];
-  goalHours?: number;
+  goalMinutes?: number;
 }
 
-export function StudyChart({ labels, values, goalHours = 2.5 }: StudyChartProps) {
+export function StudyChart({ labels, values, goalMinutes = 120 }: StudyChartProps) {
   const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
-  const maxVal = Math.max(goalHours + 1, ...values, 1);
+  const maxVal = Math.max(goalMinutes + 1, ...values, 1);
   const total = values.reduce((acc, v) => acc + v, 0);
   const avg = total / Math.max(1, values.length);
-  const goalPct = (goalHours / maxVal) * 100;
+  const goalPct = (goalMinutes / maxVal) * 100;
 
   return (
     <Card style={{ padding: 22 }} className="animate-slide-up stagger-2">
       <CardHeader
         title="Weekly Study Activity"
-        subtitle="Focused hours logged across AI chat, notes, and quizzes"
+        subtitle="Minutes logged this week across study tools"
         action={
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
             <Badge variant="accent">
-              <span className="tabular-nums">{total.toFixed(1)} hrs total</span>
+              <span className="tabular-nums">{Math.round(total)} min total</span>
             </Badge>
             <Badge variant="neutral">
-              <span className="tabular-nums">avg {avg.toFixed(1)}h/day</span>
+              <span className="tabular-nums">avg {avg.toFixed(1)} min/day</span>
             </Badge>
           </div>
         }
@@ -58,7 +58,7 @@ export function StudyChart({ labels, values, goalHours = 2.5 }: StudyChartProps)
               borderRadius: 999,
             }}
           >
-            Goal {goalHours}h
+            Goal {goalMinutes} min
           </span>
         </div>
 
@@ -76,9 +76,9 @@ export function StudyChart({ labels, values, goalHours = 2.5 }: StudyChartProps)
         >
           {labels.map((label, idx) => {
             const value = values[idx] ?? 0;
-            const barPct = Math.max(8, (value / maxVal) * 76);
+            const barPct = (value / maxVal) * 76;
             const isHovered = hoveredIndex === idx;
-            const metGoal = value >= goalHours;
+            const metGoal = value >= goalMinutes;
             return (
               <div
                 key={label}
@@ -105,7 +105,7 @@ export function StudyChart({ labels, values, goalHours = 2.5 }: StudyChartProps)
                     transition: 'all var(--transition-fast)',
                   }}
                 >
-                  {value.toFixed(1)}h
+                  {value.toFixed(1)}m
                 </span>
                 <div
                   style={{

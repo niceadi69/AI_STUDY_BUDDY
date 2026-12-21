@@ -9,6 +9,7 @@ interface AppShellProps {
   theme: ThemeMode;
   onToggleTheme: () => void;
   profile: UserProfile;
+  userEmail?: string;
   stats: StudyStats;
   savedSummariesCount: number;
   quizAttemptsCount: number;
@@ -24,6 +25,7 @@ export function AppShell({
   theme,
   onToggleTheme,
   profile,
+  userEmail,
   stats,
   savedSummariesCount,
   quizAttemptsCount,
@@ -42,6 +44,7 @@ export function AppShell({
         mobileOpen={mobileOpen}
         onCloseMobile={() => setMobileOpen(false)}
         profile={profile}
+        userEmail={userEmail}
         stats={stats}
         savedSummariesCount={savedSummariesCount}
         quizAttemptsCount={quizAttemptsCount}

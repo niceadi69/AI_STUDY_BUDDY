@@ -1,20 +1,27 @@
-import { useEffect, useState } from 'react';
-import { SAMPLE_NOTES, TOPIC_QUIZ_BANK } from '../../data/sampleData.ts';
-import { createQuizSession, formatDuration } from '../../services/quizEngine.ts';
+import { useEffect, useRef, useState } from 'react';
+import { formatDuration } from '../../services/quizEngine.ts';
+import { generateQuiz, submitQuiz, retryQuiz, type PublicQuiz, type GradedQuiz, type QuizAnswer } from '../../services/quizApi.ts';
 import type {
   QuizAttempt,
   QuizDifficulty,
-  QuizSession,
   QuizSourceMode,
 } from '../../types/study.ts';
 import { Badge } from '../ui/Badge.tsx';
 import { Button } from '../ui/Button.tsx';
 import { Card, CardHeader } from '../ui/Card.tsx';
-import { BrainIcon, FileTextIcon, SparklesIcon, TrophyIcon } from '../ui/Icons.tsx';
+import { FileTextIcon, SparklesIcon, TrophyIcon } from '../ui/Icons.tsx';
 import { QuizResults } from './QuizResults.tsx';
 import { QuizRunner } from './QuizRunner.tsx';
+import { HandoutQuiz } from './HandoutQuiz.tsx';
+import { CoursePicker } from '../courses/CoursePicker.tsx';
+import type { Course, CourseLink } from '../../services/courses.ts';
 
 interface QuizPageProps {
+  courses: Course[];
+  course: CourseLink | null;
+  onCourseChange: (course: CourseLink | null) => void;
+  handoutDocument: string | null;
+  onConsumeHandout: () => void;
   attempts: QuizAttempt[];
   prefilledNotes: { title: string; text: string } | null;
   onConsumePrefilledNotes: () => void;
@@ -23,11 +30,10 @@ interface QuizPageProps {
   onToast: (text: string, variant?: 'success' | 'info' | 'warning' | 'error') => void;
 }
 
-const TOPICS = Object.keys(TOPIC_QUIZ_BANK);
-
 type QuizView = 'setup' | 'running' | 'results';
 
 export function QuizPage({
+  courses, course, onCourseChange, handoutDocument, onConsumeHandout,
   attempts,
   prefilledNotes,
   onConsumePrefilledNotes,
@@ -36,103 +42,108 @@ export function QuizPage({
   onToast,
 }: QuizPageProps) {
   const [view, setView] = useState<QuizView>('setup');
-  const [sourceMode, setSourceMode] = useState<QuizSourceMode>(() => (prefilledNotes ? 'notes' : 'topic'));
-  const [topic, setTopic] = useState(TOPICS[0]);
-  const [notesTitle, setNotesTitle] = useState(() => prefilledNotes?.title ?? SAMPLE_NOTES[0].title);
-  const [notesText, setNotesText] = useState(() => prefilledNotes?.text ?? SAMPLE_NOTES[0].content);
+  const [sourceMode, setSourceMode] = useState<QuizSourceMode>(() => handoutDocument ? 'handout' : 'notes');
+  const [lastHandout, setLastHandout] = useState<string | null>(null);
+  const [notesTitle, setNotesTitle] = useState(() => prefilledNotes?.title ?? '');
+  const [notesText, setNotesText] = useState(() => prefilledNotes?.text ?? '');
   const [difficulty, setDifficulty] = useState<QuizDifficulty>('medium');
   const [questionCount, setQuestionCount] = useState(5);
 
-  const [session, setSession] = useState<QuizSession | null>(null);
-  const [lastAnswers, setLastAnswers] = useState<Record<string, number>>({});
-  const [lastDuration, setLastDuration] = useState(0);
+  const [session, setSession] = useState<PublicQuiz | null>(null);
+  const [lastAnswers, setLastAnswers] = useState<Record<string, QuizAnswer>>({});
+  const [graded, setGraded] = useState<GradedQuiz | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const request = useRef<AbortController | null>(null);
+  useEffect(() => () => request.current?.abort(), []);
 
   useEffect(() => {
     if (prefilledNotes) {
       onConsumePrefilledNotes();
-      onToast(`Loaded "${prefilledNotes.title}" for quiz generation`, 'info');
+      onToast('Loaded "' + prefilledNotes.title + '" for quiz generation', 'info');
     }
   }, [onConsumePrefilledNotes, onToast, prefilledNotes]);
 
+  const runRequest = async (action: (signal: AbortSignal) => Promise<void>) => {
+    if (request.current) return;
+    const controller = new AbortController();
+    request.current = controller;
+    setBusy(true);
+    setError(null);
+    try {
+      await action(controller.signal);
+    } catch (err) {
+      if (!controller.signal.aborted) setError(err instanceof Error ? err.message : 'Quiz request failed. Please try again.');
+    } finally {
+      if (request.current === controller) request.current = null;
+      if (!controller.signal.aborted) setBusy(false);
+    }
+  };
+
   const handleStartQuiz = () => {
-    if (sourceMode === 'notes' && notesText.trim().split(/\s+/).filter(Boolean).length < 20) {
-      onToast('Paste at least 20 words of notes to build a custom quiz', 'warning');
+    if (sourceMode === 'handout') return;
+    if (notesText.trim().length < 40 || notesText.length > 24000 || notesTitle.trim().length > 120) {
+      setError('Use 40–24,000 characters of notes and a title of at most 120 characters.');
       return;
     }
-    const created = createQuizSession({
-      sourceMode,
-      topic,
-      notesText,
-      notesTitle,
-      questionCount,
-      difficulty,
+    void runRequest(async (signal) => {
+      const created = await generateQuiz({ notes: notesText, title: notesTitle, difficulty, questionCount }, signal);
+      setSession(created);
+      setLastAnswers({});
+      setGraded(null);
+      setView('running');
     });
-    setSession(created);
-    setLastAnswers({});
-    setLastDuration(0);
-    setView('running');
   };
 
-  const handleComplete = (answers: Record<string, number>, durationSeconds: number) => {
+  const handleComplete = (answers: Record<string, QuizAnswer>, durationSeconds: number) => {
     if (!session) return;
-    setLastAnswers(answers);
-    setLastDuration(durationSeconds);
-
-    const correctCount = session.questions.filter((q) => answers[q.id] === q.correctIndex).length;
-    const scorePercent = Math.round((correctCount / Math.max(1, session.questions.length)) * 100);
-
-    onRecordAttempt({
-      id: `qa-${Date.now()}`,
-      quizTitle: session.title,
-      subject: session.subject,
-      difficulty: session.difficulty,
-      scorePercent,
-      correctCount,
-      totalQuestions: session.questions.length,
-      durationSeconds,
-      completedAt: 'Just now',
+    void runRequest(async (signal) => {
+      const result = await submitQuiz(session, answers, durationSeconds, signal);
+      setLastAnswers(answers);
+      setGraded(result);
+      onRecordAttempt({
+        id: 'qa-' + Date.now(), quizTitle: result.title, subject: result.subject,
+        difficulty: result.difficulty === 'mixed' ? 'medium' : result.difficulty, scorePercent: result.scorePercent,
+        correctCount: result.correctCount, totalQuestions: result.totalQuestions,
+        durationSeconds: result.durationSeconds, completedAt: 'Just now',
+      });
+      setView('results');
+      onToast('Quiz complete! You scored ' + result.scorePercent + '%', 'success');
     });
-
-    setView('results');
-    onToast(`Quiz complete! You scored ${scorePercent}%`, 'success');
   };
 
-  const handleRetryMissed = () => {
+  const handleRetry = (missedOnly: boolean) => {
     if (!session) return;
-    const missedQuestions = session.questions.filter((q) => lastAnswers[q.id] !== q.correctIndex);
-    if (missedQuestions.length === 0) return;
-    setSession({
-      ...session,
-      id: `quiz-retry-${Date.now()}`,
-      title: `${session.title} (Missed Review)`,
-      questions: missedQuestions,
+    void runRequest(async (signal) => {
+      const next = await retryQuiz(session, lastAnswers, missedOnly, signal);
+      setSession(next);
+      setLastAnswers({});
+      setGraded(null);
+      setView('running');
     });
-    setLastAnswers({});
-    setView('running');
   };
 
   if (view === 'running' && session) {
     return (
       <QuizRunner
         session={session}
+        submitting={busy}
+        error={error}
         onComplete={handleComplete}
-        onExit={() => setView('setup')}
+        onExit={() => { setError(null); setView('setup'); }}
       />
     );
   }
 
-  if (view === 'results' && session) {
+  if (view === 'results' && session && graded) {
     return (
       <QuizResults
-        session={session}
-        answers={lastAnswers}
-        durationSeconds={lastDuration}
-        onRetryAll={() => {
-          setLastAnswers({});
-          setView('running');
-        }}
-        onRetryMissed={handleRetryMissed}
-        onNewQuiz={() => setView('setup')}
+        result={graded}
+        busy={busy}
+        error={error}
+        onRetryAll={() => handleRetry(false)}
+        onRetryMissed={() => handleRetry(true)}
+        onNewQuiz={() => { setError(null); setView('setup'); }}
         onAskTutor={onAskTutor}
       />
     );
@@ -144,66 +155,34 @@ export function QuizPage({
       <Card style={{ padding: 24, display: 'flex', flexDirection: 'column', gap: 18 }} className="animate-slide-up">
         <CardHeader
           title="Build Your Practice Quiz"
-          subtitle="Choose a curated topic bank or paste your own lecture notes"
+          subtitle="Paste your notes or use a course handout"
           action={<Badge variant="accent">Interactive</Badge>}
         />
 
         {/* Source mode toggle */}
         <div>
           <div className="field-label">Question Source</div>
-          <div className="segmented" style={{ width: '100%', display: 'grid', gridTemplateColumns: '1fr 1fr' }}>
-            <button
-              type="button"
-              className={`segmented-item ${sourceMode === 'topic' ? 'active' : ''}`}
-              style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 7 }}
-              onClick={() => setSourceMode('topic')}
-            >
-              <BrainIcon size={15} />
-              Topic Bank
-            </button>
+          <div className="handout-source-toggle">
             <button
               type="button"
               className={`segmented-item ${sourceMode === 'notes' ? 'active' : ''}`}
               style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 7 }}
-              onClick={() => setSourceMode('notes')}
+              onClick={() => { setSourceMode('notes'); setQuestionCount(5); setError(null); }}
             >
               <FileTextIcon size={15} />
               From My Notes
             </button>
+            <button type="button" className={`segmented-item ${sourceMode === 'handout' ? 'active' : ''}`}
+              onClick={() => { setSourceMode('handout'); setError(null); }}>
+              Course Handout
+            </button>
           </div>
         </div>
 
-        {sourceMode === 'topic' ? (
-          <div>
-            <div className="field-label">Select Subject</div>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 10 }}>
-              {TOPICS.map((t) => {
-                const isActive = topic === t;
-                return (
-                  <button
-                    key={t}
-                    type="button"
-                    onClick={() => setTopic(t)}
-                    style={{
-                      padding: '13px 14px',
-                      borderRadius: 'var(--radius-md)',
-                      border: `1.5px solid ${isActive ? 'var(--accent-primary)' : 'var(--border-default)'}`,
-                      background: isActive ? 'var(--accent-soft)' : 'var(--bg-surface-muted)',
-                      color: isActive ? 'var(--accent-text)' : 'var(--text-primary)',
-                      textAlign: 'left',
-                      transition: 'all var(--transition-fast)',
-                    }}
-                  >
-                    <div style={{ fontWeight: 700, fontSize: 13.5 }}>{t}</div>
-                    <div style={{ fontSize: 11.5, color: 'var(--text-muted)', marginTop: 2 }}>
-                      {TOPIC_QUIZ_BANK[t].length} curated items
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        ) : (
+        {sourceMode === 'handout' ? <HandoutQuiz courses={courses} course={course} onCourseChange={onCourseChange}
+          initialDocument={lastHandout ?? handoutDocument} onConsumeDocument={onConsumeHandout}
+          onStart={(quiz, documentId) => { setLastHandout(documentId); setSession(quiz); setLastAnswers({}); setGraded(null); setView('running'); }} /> : <>
+        <CoursePicker courses={courses} value={course} onChange={onCourseChange} />
           <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
             <div>
               <label className="field-label" htmlFor="quiz-notes-title">
@@ -214,7 +193,7 @@ export function QuizPage({
                 className="input"
                 value={notesTitle}
                 onChange={(e) => setNotesTitle(e.target.value)}
-                placeholder="e.g., Biology Chapter 4"
+                placeholder="Optional quiz title"
               />
             </div>
             <div>
@@ -227,11 +206,10 @@ export function QuizPage({
                 rows={7}
                 value={notesText}
                 onChange={(e) => setNotesText(e.target.value)}
-                placeholder="Paste paragraphs from your notes to automatically build fill-in-the-blank and true/false questions..."
+                placeholder="Paste paragraphs from your notes to generate multiple-choice questions..."
               />
             </div>
           </div>
-        )}
 
         {/* Difficulty + Count */}
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 14 }}>
@@ -255,7 +233,7 @@ export function QuizPage({
           <div>
             <div className="field-label">Questions</div>
             <div className="segmented" style={{ width: '100%', display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)' }}>
-              {[5, 8, 10].map((count) => (
+              {[5, 10, 15].map((count) => (
                 <button
                   key={count}
                   type="button"
@@ -269,10 +247,12 @@ export function QuizPage({
           </div>
         </div>
 
-        <Button variant="primary" size="lg" onClick={handleStartQuiz}>
+        {error && <p role="alert" style={{ color: 'var(--danger)' }}>{error}</p>}
+        <Button variant="primary" size="lg" disabled={busy} onClick={handleStartQuiz}>
           <SparklesIcon size={17} />
-          Generate & Start Quiz
+          {busy ? 'Generating…' : 'Generate & Start Quiz'}
         </Button>
+        </>}
       </Card>
 
       {/* Right: Recent History */}

@@ -1,18 +1,17 @@
 import type {
-  ActivityItem,
-  CourseItem,
   NavRoute,
   StudyStats,
   StudyTask,
+  QuizAttempt,
   UserProfile,
 } from '../../types/study.ts';
+import { formatStudyTime, type StudySession } from '../../services/studyProgress.ts';
 import { Badge } from '../ui/Badge.tsx';
 import { Button } from '../ui/Button.tsx';
 import { Card, CardHeader } from '../ui/Card.tsx';
 import {
   ArrowRightIcon,
   BrainIcon,
-  CheckCircleIcon,
   ClockIcon,
   FileTextIcon,
   FlameIcon,
@@ -20,21 +19,33 @@ import {
   SparklesIcon,
   TrophyIcon,
 } from '../ui/Icons.tsx';
-import { ProgressBar, ProgressRing } from '../ui/ProgressBar.tsx';
+import { ProgressRing } from '../ui/ProgressBar.tsx';
+import { CourseManager } from '../courses/CourseManager.tsx';
+import type { Course, CourseChange, CourseLink } from '../../services/courses.ts';
+import type { StudyProgress } from '../../services/studyProgress.ts';
+import { flashStats, type FlashLibrary } from '../../services/flashcards.ts';
+import type { Planner } from '../../services/planner.ts';
+import { PlannerOverview } from '../planner/PlannerOverview.tsx';
 import { StudyChart } from './StudyChart.tsx';
 import { UpcomingTasks } from './UpcomingTasks.tsx';
 
 interface DashboardPageProps {
   profile: UserProfile;
   stats: StudyStats;
-  courses: CourseItem[];
+  courses: Course[];
+  progress: StudyProgress;
+  flashcards: FlashLibrary;
+  planner: Planner;
+  quizzes: QuizAttempt[];
+  onCourseChange: (change: CourseChange) => void;
+  onStudyCourse: (link: CourseLink) => void;
   tasks: StudyTask[];
-  activity: ActivityItem[];
+  totalMinutes: number;
+  sessions: StudySession[];
   onNavigate: (route: NavRoute) => void;
   onToggleTask: (id: string) => void;
   onAddTask: (title: string, subject: string) => void;
   onDeleteTask: (id: string) => void;
-  onStartTopicChat: (topic: string) => void;
 }
 
 function getGreeting(): string {
@@ -44,72 +55,42 @@ function getGreeting(): string {
   return 'Good evening';
 }
 
-function getActivityVisual(type: ActivityItem['type']) {
-  switch (type) {
-    case 'quiz':
-      return { icon: BrainIcon, bg: 'var(--accent-soft)', color: 'var(--accent-primary)' };
-    case 'summary':
-      return { icon: FileTextIcon, bg: 'var(--success-soft)', color: 'var(--success)' };
-    case 'chat':
-      return { icon: MessageIcon, bg: 'var(--info-soft)', color: 'var(--info)' };
-    default:
-      return { icon: CheckCircleIcon, bg: 'var(--warning-soft)', color: 'var(--warning)' };
-  }
-}
-
 export function DashboardPage({
   profile,
   stats,
   courses,
   tasks,
-  activity,
+  totalMinutes,
+  sessions,
   onNavigate,
   onToggleTask,
   onAddTask,
   onDeleteTask,
-  onStartTopicChat,
+  progress,
+  flashcards,
+  planner,
+  quizzes,
+  onCourseChange,
+  onStudyCourse,
 }: DashboardPageProps) {
   const firstName = profile.name.split(' ')[0] || 'Student';
-  const weeklyHoursTotal = stats.weeklyHours.reduce((sum, h) => sum + h, 0);
+  const flash = flashStats(flashcards);
   const dailyGoalPct = Math.min(
     100,
     Math.round((stats.todayMinutes / Math.max(1, profile.dailyGoalMinutes)) * 100),
   );
-  const minutesLeft = Math.max(0, profile.dailyGoalMinutes - stats.todayMinutes);
+  const minutesLeft = Math.max(0, Math.ceil(profile.dailyGoalMinutes - stats.todayMinutes));
 
   const kpis = [
-    {
-      label: 'Study Streak',
-      value: `${stats.streakDays} days`,
-      delta: '+3 vs last month',
-      icon: FlameIcon,
-      bg: 'var(--warning-soft)',
-      color: 'var(--warning)',
-    },
-    {
-      label: 'Weekly Focus',
-      value: `${weeklyHoursTotal.toFixed(1)} hrs`,
-      delta: `${stats.todayMinutes} min logged today`,
-      icon: ClockIcon,
-      bg: 'var(--info-soft)',
-      color: 'var(--info)',
-    },
-    {
-      label: 'Notes Summarized',
-      value: String(stats.notesSummarized),
-      delta: `${stats.flashcardsReviewed} flashcards made`,
-      icon: FileTextIcon,
-      bg: 'var(--success-soft)',
-      color: 'var(--success)',
-    },
-    {
-      label: 'Quiz Mastery',
-      value: `${stats.averageQuizScore}%`,
-      delta: `${stats.quizzesCompleted} quizzes completed`,
-      icon: TrophyIcon,
-      bg: 'var(--accent-soft)',
-      color: 'var(--accent-primary)',
-    },
+    { label: 'Study Streak', value: stats.streakDays + ' days', delta: 'Consecutive study days',
+      icon: FlameIcon, bg: 'var(--warning-soft)', color: 'var(--warning)' },
+    { label: 'Total Study Time', value: formatStudyTime(totalMinutes), delta: formatStudyTime(stats.todayMinutes) + ' today',
+      icon: ClockIcon, bg: 'var(--info-soft)', color: 'var(--info)' },
+    { label: 'Quizzes Completed', value: String(stats.quizzesCompleted), delta: 'Recorded quiz attempts',
+      icon: BrainIcon, bg: 'var(--success-soft)', color: 'var(--success)' },
+    { label: 'Average Quiz Score', value: stats.quizzesCompleted ? stats.averageQuizScore + '%' : '—',
+      delta: stats.quizzesCompleted ? 'Across completed quizzes' : 'No quizzes completed yet',
+      icon: TrophyIcon, bg: 'var(--accent-soft)', color: 'var(--accent-primary)' },
   ];
 
   return (
@@ -139,7 +120,7 @@ export function DashboardPage({
           </h2>
           <p style={{ fontSize: 14.5, opacity: 0.9, marginTop: 8, lineHeight: 1.55 }}>
             {minutesLeft > 0
-              ? `You are ${minutesLeft} focused minutes away from hitting your daily study goal. Keep the ${stats.streakDays}-day streak alive!`
+              ? `You are ${minutesLeft} focused minutes away from hitting your daily study goal. Your current streak is ${stats.streakDays} days.`
               : `Daily goal smashed! You logged ${stats.todayMinutes} focused minutes today — ready for a quick review quiz?`}
           </p>
           <div style={{ display: 'flex', gap: 10, marginTop: 18, flexWrap: 'wrap' }}>
@@ -188,7 +169,7 @@ export function DashboardPage({
               className="tabular-nums"
               style={{ fontFamily: 'var(--font-display)', fontSize: 20, fontWeight: 800, marginTop: 2 }}
             >
-              {stats.todayMinutes} / {profile.dailyGoalMinutes}m
+              {formatStudyTime(stats.todayMinutes)} / {profile.dailyGoalMinutes}m
             </div>
             <div style={{ fontSize: 12, opacity: 0.82, marginTop: 4 }}>
               {minutesLeft > 0 ? `${minutesLeft} min left` : 'Goal completed'}
@@ -247,7 +228,7 @@ export function DashboardPage({
 
       {/* Chart + Tasks */}
       <section className="grid-dashboard-main">
-        <StudyChart labels={stats.weeklyLabels} values={stats.weeklyHours} goalHours={2.5} />
+        <StudyChart labels={stats.weeklyLabels} values={stats.weeklyHours.map((h) => h * 60)} goalMinutes={profile.dailyGoalMinutes} />
         <UpcomingTasks
           tasks={tasks}
           onToggleTask={onToggleTask}
@@ -256,132 +237,46 @@ export function DashboardPage({
         />
       </section>
 
-      {/* Courses + Recent activity */}
-      <section className="grid-dashboard-bottom">
-        <Card style={{ padding: 22 }} className="animate-slide-up stagger-4">
-          <CardHeader
-            title="Active Courses"
-            subtitle="Jump straight into a topic with your AI tutor"
-            action={
-              <Badge variant="neutral">{courses.length} enrolled</Badge>
-            }
-          />
-          <div className="grid-courses">
-            {courses.map((course) => (
-              <div
-                key={course.id}
-                style={{
-                  padding: 15,
-                  borderRadius: 'var(--radius-md)',
-                  border: '1px solid var(--border-subtle)',
-                  background: 'var(--bg-surface-muted)',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: 10,
-                }}
-              >
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-                  <span
-                    style={{
-                      fontSize: 11,
-                      fontWeight: 700,
-                      color: course.color,
-                      letterSpacing: '0.03em',
-                    }}
-                  >
-                    {course.code}
-                  </span>
-                  <span className="tabular-nums" style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-primary)' }}>
-                    {course.progress}%
-                  </span>
-                </div>
-                <div>
-                  <div style={{ fontWeight: 700, fontSize: 13.5, color: 'var(--text-primary)', lineHeight: 1.3 }}>
-                    {course.name}
-                  </div>
-                  <div style={{ fontSize: 11.5, color: 'var(--text-muted)', marginTop: 3 }}>
-                    Next: {course.nextTopic}
-                  </div>
-                </div>
-                <ProgressBar value={course.progress} color={course.color} height={6} />
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: 2 }}>
-                  <span style={{ fontSize: 11, color: 'var(--text-subtle)' }}>
-                    {course.modulesDone}/{course.modulesTotal} modules
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => onStartTopicChat(`Explain ${course.nextTopic} from ${course.name}`)}
-                    style={{
-                      border: 'none',
-                      background: 'transparent',
-                      color: 'var(--accent-text)',
-                      fontSize: 12,
-                      fontWeight: 600,
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: 4,
-                      padding: 0,
-                    }}
-                  >
-                    Study <ArrowRightIcon size={13} />
-                  </button>
-                </div>
-              </div>
-            ))}
-          </div>
-        </Card>
+      <PlannerOverview planner={planner} courses={courses} progress={progress} daily={profile.dailyGoalMinutes}
+        flashcards={flashcards} quizzes={quizzes}
+        onOpen={() => onNavigate('planner')} />
+      <Card style={{ padding: 22 }}>
+        <CardHeader title="Flashcard activity" subtitle="Your spaced repetition progress"
+          action={<Button variant="soft" onClick={() => onNavigate('flashcards')}>Open flashcards</Button>} />
+        <div className="flash-grid">
+          {[['Total cards', flash.total], ['Due today', flash.due], ['Mastered', flash.mastered],
+            ['Review sessions', flash.sessions.length]].map(([label, value]) =>
+            <div className="flash-panel" key={label}><strong>{value}</strong><p>{label}</p></div>)}
+        </div>
+        <h3 style={{ marginTop: 16 }}>Recent flashcard activity</h3>
+        {!flash.sessions.length && <p className="course-empty">Complete a review session to see it here.</p>}
+        {[...flash.sessions].sort((a, b) => b.endedAt - a.endedAt).slice(0, 5).map((s) =>
+          <p key={s.id}>{s.groups.reduce((n, g) => n + g.count, 0)} reviewed · {new Date(s.endedAt).toLocaleString()}</p>)}
+      </Card>
+      <CourseManager courses={courses} progress={progress} flashcards={flashcards} onChange={onCourseChange} onStudy={onStudyCourse} />
 
+      {/* Recent study sessions */}
+      <section className="grid-dashboard-bottom">
         <Card style={{ padding: 22 }} className="animate-slide-up stagger-5">
           <CardHeader
-            title="Recent Activity"
-            subtitle="Live updates from your study sessions"
-            action={
-              <Button variant="ghost" size="sm" onClick={() => onNavigate('quiz')}>
-                Practice <ArrowRightIcon size={14} />
-              </Button>
-            }
+            title="Recent Study Sessions"
+            subtitle="Time recorded across study tools"
+            action={<Button variant="ghost" size="sm" onClick={() => onNavigate('quiz')}>Practice <ArrowRightIcon size={14} /></Button>}
           />
           <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-            {activity.slice(0, 5).map((item) => {
-              const visual = getActivityVisual(item.type);
-              const Icon = visual.icon;
+            {sessions.length === 0 && <p style={{ color: 'var(--text-muted)', fontSize: 13 }}>No study sessions recorded yet.</p>}
+            {[...sessions].sort((a, b) => b.endedAt - a.endedAt).slice(0, 5).map((session) => {
+              const Icon = session.mode === 'chat' ? MessageIcon : session.mode === 'quiz' ? BrainIcon : FileTextIcon;
+              const minutes = session.days.reduce((sum, day) => sum + day.milliseconds, 0) / 60000;
+              const label = session.mode === 'chat' ? 'AI Tutor' : session.mode === 'quiz' ? 'Quiz' : session.mode === 'flashcards' ? 'Flashcards' : 'Notes Summarizer';
               return (
-                <div
-                  key={item.id}
-                  style={{
-                    display: 'flex',
-                    alignItems: 'flex-start',
-                    gap: 12,
-                    paddingBottom: 12,
-                    borderBottom: '1px solid var(--border-subtle)',
-                  }}
-                >
-                  <div
-                    style={{
-                      width: 34,
-                      height: 34,
-                      borderRadius: 10,
-                      background: visual.bg,
-                      color: visual.color,
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      flexShrink: 0,
-                    }}
-                  >
-                    <Icon size={16} />
+                <div key={session.id} style={{ display: 'flex', alignItems: 'center', gap: 12, paddingBottom: 12, borderBottom: '1px solid var(--border-subtle)' }}>
+                  <span style={{ color: 'var(--accent-primary)', display: 'flex' }}><Icon size={20} /></span>
+                  <div style={{ flex: 1 }}>
+                    <div style={{ fontWeight: 700, fontSize: 14 }}>{label}</div>
+                    <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>{new Date(session.endedAt).toLocaleString()}</div>
                   </div>
-                  <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{ fontSize: 13.5, fontWeight: 600, color: 'var(--text-primary)' }}>
-                      {item.title}
-                    </div>
-                    <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>
-                      {item.detail}
-                    </div>
-                  </div>
-                  <span style={{ fontSize: 11.5, color: 'var(--text-subtle)', whiteSpace: 'nowrap' }}>
-                    {item.timestamp}
-                  </span>
+                  <Badge variant="neutral">{formatStudyTime(minutes)}</Badge>
                 </div>
               );
             })}

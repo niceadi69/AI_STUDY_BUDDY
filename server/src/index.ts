@@ -4,6 +4,10 @@ import helmet from 'helmet';
 import { loadConfig } from './config.js';
 import { GroqServiceError, GroqStudyService } from './groqClient.js';
 import { QuizSessionStore } from './quizStore.js';
+import { DocumentStore, documentExcerpts } from './documents.js';
+import { documentRoutes } from './documentRoutes.js';
+import { HandoutQuestion, HandoutSettings, handoutExcerpts, validateHandoutSource } from './handoutQuiz.js';
+import { z } from 'zod';
 import {
   apiRateLimiter,
   chatRateLimiter,
@@ -13,6 +17,8 @@ import {
 } from './rateLimiter.js';
 import {
   ChatRequestSchema,
+  FlashcardGenerateSchema,
+  PlannerRequestSchema,
   QuizGenerateRequestSchema,
   QuizIdSchema,
   QuizSubmitRequestSchema,
@@ -22,6 +28,7 @@ import {
 const config = loadConfig();
 const groqService = new GroqStudyService(config);
 const quizStore = new QuizSessionStore();
+const documentStore = new DocumentStore();
 
 const app = express();
 
@@ -53,8 +60,48 @@ app.use(
 // Larger body cap strictly for note summarization & quiz generation; chat stays tightly capped at 64kb
 app.use('/api/summarize', express.json({ limit: '128kb' }));
 app.use('/api/quiz/generate', express.json({ limit: '128kb' }));
+app.use('/api/quiz/from-handout', express.json({ limit: '256kb' }));
+app.use('/api/flashcards/generate', express.json({ limit: '128kb' }));
+app.use('/api/planner/generate', express.json({ limit: '128kb' }));
 app.use(express.json({ limit: '64kb' }));
 app.use('/api', apiRateLimiter);
+app.use('/api/documents', documentRoutes(documentStore));
+
+app.post('/api/quiz/handout', quizGenerateRateLimiter, async (req: Request, res: Response, next: NextFunction) => {
+  const parsed = HandoutSettings.safeParse(req.body);
+  if (!parsed.success) { res.status(400).json({ error: 'Invalid handout quiz settings.' }); return; }
+  try {
+    const result = await documentStore.text(parsed.data.documentId);
+    if (!result || result.document.status !== 'ready') {
+      res.status(404).json({ error: 'Handout text is unavailable. Select a successfully processed document.' }); return;
+    }
+    const excerpts = handoutExcerpts(result.text, parsed.data.topic);
+    if (!validateHandoutSource(excerpts, parsed.data.questionCount)) {
+      res.status(422).json({ error: 'There is insufficient readable material for these settings. Choose fewer questions, another topic, or another handout.' }); return;
+    }
+    const generated = await groqService.generateHandoutQuiz(excerpts, parsed.data);
+    res.json({ questions: generated.questions });
+  } catch (error) { next(error); }
+});
+
+app.post('/api/quiz/from-handout', quizGenerateRateLimiter, (req: Request, res: Response) => {
+  const parsed = z.object({
+    title: z.string().trim().min(1).max(120),
+    subject: z.string().trim().min(1).max(80),
+    difficulty: z.enum(['easy', 'medium', 'hard', 'mixed']),
+    questions: z.array(HandoutQuestion).min(1).max(15),
+  }).safeParse(req.body);
+  if (!parsed.success) { res.status(400).json({ error: 'Check the edited questions and answers before starting.' }); return; }
+  const { title, subject, difficulty, questions } = parsed.data;
+  res.status(201).json(quizStore.create({
+    title, subject, difficulty, model: 'handout',
+    questions: questions.map((q) => ({
+      prompt: q.prompt, options: q.options, type: q.type, answer: q.answer,
+      correctIndex: q.type === 'short' ? -1 : q.options.indexOf(q.answer),
+      explanation: q.explanation + '\nSource: ' + q.evidence,
+    })),
+  }));
+});
 
 app.get('/api/health', (_req: Request, res: Response) => {
   const status = groqService.getStatus();
@@ -64,6 +111,26 @@ app.get('/api/health', (_req: Request, res: Response) => {
     configured: status.configured,
     model: status.model,
   });
+});
+
+app.post('/api/planner/generate', summarizeRateLimiter, async (req: Request, res: Response, next: NextFunction) => {
+  const parsed = PlannerRequestSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Invalid planner request.', code: 'VALIDATION_ERROR' });
+    return;
+  }
+  try { res.json({ slots: await groqService.generatePlan(parsed.data) }); }
+  catch (error) { next(error); }
+});
+
+app.post('/api/flashcards/generate', summarizeRateLimiter, async (req: Request, res: Response, next: NextFunction) => {
+  const parsed = FlashcardGenerateSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Invalid request.', code: 'VALIDATION_ERROR' });
+    return;
+  }
+  try { res.json({ cards: await groqService.generateFlashcards(parsed.data.notes, parsed.data.count) }); }
+  catch (error) { next(error); }
 });
 
 app.post('/api/chat', chatRateLimiter, async (req: Request, res: Response, next: NextFunction) => {
@@ -78,11 +145,19 @@ app.post('/api/chat', chatRateLimiter, async (req: Request, res: Response, next:
       return;
     }
 
+    const documents = [];
+    for (const id of [...new Set(parsed.data.documentIds)]) {
+      const item = await documentStore.text(id);
+      if (!item) { res.status(400).json({ error: 'A selected document is not ready or no longer exists.' }); return; }
+      documents.push({ name: item.document.name, text: documentExcerpts(item.text, parsed.data.message,
+        Math.floor(12000 / parsed.data.documentIds.length)) });
+    }
     const result = await groqService.createStudyReply({
       message: parsed.data.message,
       mode: parsed.data.mode,
       subject: parsed.data.subject,
       history: parsed.data.history,
+      documents,
     });
 
     res.json({
@@ -90,10 +165,25 @@ app.post('/api/chat', chatRateLimiter, async (req: Request, res: Response, next:
       model: result.model,
       provider: 'groq',
       usage: result.usage,
+      documentNames: documents.map((d) => d.name),
     });
   } catch (error) {
     next(error);
   }
+});
+
+app.post('/api/quiz/:quizId/retry', quizSubmitRateLimiter, (req: Request, res: Response) => {
+  const parsed = QuizSubmitRequestSchema.extend({ missedOnly: z.boolean() }).safeParse(req.body);
+  if (!QuizIdSchema.safeParse(req.params.quizId).success || !parsed.success) {
+    res.status(400).json({ error: 'Invalid retry request.', code: 'VALIDATION_ERROR' });
+    return;
+  }
+  const session = quizStore.retry(req.params.quizId as string, parsed.data.answers, parsed.data.missedOnly);
+  if (!session) {
+    res.status(404).json({ error: 'Quiz session unavailable. Generate a new quiz.', code: 'QUIZ_NOT_FOUND' });
+    return;
+  }
+  res.status(201).json(session);
 });
 
 app.post(

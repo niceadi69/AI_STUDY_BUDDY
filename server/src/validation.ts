@@ -12,6 +12,7 @@ export const HistoryMessageSchema = z.object({
 });
 
 export const ChatRequestSchema = z.object({
+  documentIds: z.array(z.string().uuid()).max(3).optional().default([]),
   message: z
     .string()
     .trim()
@@ -97,14 +98,52 @@ export const GeneratedQuestionSchema = z
     { message: 'Each question must have 4 distinct answer options.' },
   );
 
+const GeneratedQuestionWithAnswerSchema = z.object({
+  prompt: z.string(),
+  options: z.array(z.string().trim()).length(4),
+  correctAnswer: z.string().trim(),
+  explanation: z.string(),
+}).transform(({ prompt, options, correctAnswer, explanation }) => ({
+  prompt, options, explanation,
+  correctIndex: options.indexOf(correctAnswer),
+})).pipe(GeneratedQuestionSchema);
+
 export const GeneratedQuizResponseSchema = z.object({
-  questions: z.array(GeneratedQuestionSchema).min(1).max(15),
+  questions: z.array(GeneratedQuestionWithAnswerSchema).min(1).max(15),
 });
 
 export const QuizIdSchema = z.string().uuid('Invalid quiz session ID.');
 
+export const FlashcardGenerateSchema = z.object({
+  notes: z.string().trim().min(30).max(MAX_NOTES_CHARS),
+  count: z.union([z.literal(5), z.literal(10)]),
+});
+export const FlashcardResponseSchema = z.object({
+  cards: z.array(z.object({
+    front: z.string().trim().min(1).max(500),
+    back: z.string().trim().min(1).max(2000),
+  })).min(1).max(10),
+});
+
+const PlannerDateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+export const PlannerRequestSchema = z.object({
+  candidates: z.array(z.object({
+    id: z.string().min(1).max(300), title: z.string().min(1).max(200),
+    minutes: z.number().int().min(1).max(480), priority: z.enum(['high', 'normal', 'low']),
+    deadline: PlannerDateSchema.optional(),
+  })).max(60),
+  dates: z.array(PlannerDateSchema).min(1).max(7),
+  capacity: z.record(PlannerDateSchema, z.number().int().min(0).max(480)),
+  remaining: z.number().int().min(0).max(3360),
+  recent: z.array(z.string().max(200)).max(10),
+});
+export const PlannerResponseSchema = z.object({
+  slots: z.array(z.object({ id: z.string().min(1).max(300), date: PlannerDateSchema })).max(60),
+});
+export type PlannerRequest = z.infer<typeof PlannerRequestSchema>;
+
 export const QuizSubmitRequestSchema = z.object({
-  answers: z.record(z.string().max(32), z.number().int().min(0).max(3)).default({}),
+  answers: z.record(z.string().max(32), z.union([z.number().int().min(0).max(3), z.string().max(500)])).default({}),
   durationSeconds: z.number().finite().min(0).max(7200).optional().default(0),
 });
 

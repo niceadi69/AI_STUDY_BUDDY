@@ -19,7 +19,7 @@ export function UpcomingTasks({
   onDeleteTask,
 }: UpcomingTasksProps) {
   const [title, setTitle] = useState('');
-  const [subject, setSubject] = useState('CS 320');
+  const [subject, setSubject] = useState('');
 
   const pendingCount = tasks.filter((t) => !t.completed).length;
 
@@ -54,19 +54,14 @@ export function UpcomingTasks({
           aria-label="New study task"
           style={{ flex: '1 1 180px', padding: '9px 12px', fontSize: 13 }}
         />
-        <select
-          className="select"
+        <input
+          className="input"
           value={subject}
           onChange={(e) => setSubject(e.target.value)}
           aria-label="Task subject"
-          style={{ width: 108, padding: '9px 10px', fontSize: 12.5 }}
-        >
-          <option value="CS 320">CS 320</option>
-          <option value="BIO 204">BIO 204</option>
-          <option value="PSY 215">PSY 215</option>
-          <option value="ECON 180">ECON 180</option>
-          <option value="General">General</option>
-        </select>
+          placeholder="Subject (optional)"
+          style={{ width: 140, padding: '9px 10px', fontSize: 12.5 }}
+        />
         <Button type="submit" variant="primary" size="sm" disabled={!title.trim()}>
           <PlusIcon size={15} />
           Add

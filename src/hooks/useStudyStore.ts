@@ -1,20 +1,10 @@
-import { useCallback } from 'react';
-import {
-  INITIAL_ACTIVITY,
-  INITIAL_CHAT_THREADS,
-  INITIAL_COURSES,
-  INITIAL_PROFILE,
-  INITIAL_QUIZ_ATTEMPTS,
-  INITIAL_SAVED_SUMMARIES,
-  INITIAL_STATS,
-  INITIAL_TASKS,
-} from '../data/sampleData.ts';
+import { useCallback, useMemo } from 'react';
+import { isLegacyDemoQuiz } from '../services/legacyQuizHistory.ts';
 import type {
   ActivityItem,
   ChatThread,
   CourseItem,
   QuizAttempt,
-  StudyStats,
   StudyTask,
   SummaryResult,
   UserProfile,
@@ -22,23 +12,25 @@ import type {
 import { useLocalStorage } from './useLocalStorage.ts';
 
 export function useStudyStore() {
-  const [profile, setProfile] = useLocalStorage<UserProfile>('lumina_profile', INITIAL_PROFILE);
-  const [stats, setStats] = useLocalStorage<StudyStats>('lumina_stats', INITIAL_STATS);
-  const [courses, setCourses] = useLocalStorage<CourseItem[]>('lumina_courses', INITIAL_COURSES);
-  const [tasks, setTasks] = useLocalStorage<StudyTask[]>('lumina_tasks', INITIAL_TASKS);
-  const [activity, setActivity] = useLocalStorage<ActivityItem[]>('lumina_activity', INITIAL_ACTIVITY);
+  const [profile, setProfile] = useLocalStorage<UserProfile>('lumina_profile', {
+    name: 'Student', major: '', semester: '', dailyGoalMinutes: 120, preferredTutorMode: 'tutor',
+  });
+  const [courses] = useLocalStorage<CourseItem[]>('lumina_courses', []);
+  const [tasks, setTasks] = useLocalStorage<StudyTask[]>('lumina_tasks', []);
+  const [activity, setActivity] = useLocalStorage<ActivityItem[]>('lumina_activity', []);
   const [chatThreads, setChatThreads] = useLocalStorage<ChatThread[]>(
     'lumina_threads',
-    INITIAL_CHAT_THREADS,
+    [],
   );
   const [savedSummaries, setSavedSummaries] = useLocalStorage<SummaryResult[]>(
     'lumina_summaries',
-    INITIAL_SAVED_SUMMARIES,
+    [],
   );
-  const [quizAttempts, setQuizAttempts] = useLocalStorage<QuizAttempt[]>(
+  const [storedQuizAttempts, setQuizAttempts] = useLocalStorage<QuizAttempt[]>(
     'lumina_quiz_attempts',
-    INITIAL_QUIZ_ATTEMPTS,
+    [],
   );
+  const quizAttempts = useMemo(() => storedQuizAttempts.filter((attempt) => !isLegacyDemoQuiz(attempt)), [storedQuizAttempts]);
 
   const pushActivity = useCallback(
     (item: Omit<ActivityItem, 'id' | 'timestamp'>) => {
@@ -60,15 +52,14 @@ export function useStudyStore() {
             pushActivity({
               type: 'task',
               title: `Completed "${task.title}"`,
-              detail: `${task.subject} · +15 study min`,
+              detail: task.subject,
             });
-            setStats((s) => ({ ...s, todayMinutes: s.todayMinutes + 15 }));
           }
           return { ...task, completed: nextCompleted };
         }),
       );
     },
-    [pushActivity, setStats, setTasks],
+    [pushActivity, setTasks],
   );
 
   const addTask = useCallback(
@@ -100,19 +91,13 @@ export function useStudyStore() {
   const recordSummary = useCallback(
     (summary: SummaryResult) => {
       setSavedSummaries((prev) => [summary, ...prev.slice(0, 14)]);
-      setStats((s) => ({
-        ...s,
-        notesSummarized: s.notesSummarized + 1,
-        todayMinutes: s.todayMinutes + 8,
-        flashcardsReviewed: s.flashcardsReviewed + summary.flashcards.length,
-      }));
       pushActivity({
         type: 'summary',
         title: `Summarized ${summary.title}`,
         detail: `${summary.subject} · Saved ~${summary.savedMinutes} min`,
       });
     },
-    [pushActivity, setSavedSummaries, setStats],
+    [pushActivity, setSavedSummaries],
   );
 
   const deleteSummary = useCallback(
@@ -125,61 +110,29 @@ export function useStudyStore() {
   const recordQuizAttempt = useCallback(
     (attempt: QuizAttempt) => {
       setQuizAttempts((prev) => [attempt, ...prev.slice(0, 19)]);
-      setStats((s) => {
-        const nextCount = s.quizzesCompleted + 1;
-        const nextAvg = Math.round((s.averageQuizScore * s.quizzesCompleted + attempt.scorePercent) / nextCount);
-        return {
-          ...s,
-          quizzesCompleted: nextCount,
-          averageQuizScore: nextAvg,
-          todayMinutes: s.todayMinutes + Math.max(3, Math.round(attempt.durationSeconds / 60)),
-        };
-      });
       pushActivity({
         type: 'quiz',
         title: `Scored ${attempt.scorePercent}% on ${attempt.quizTitle}`,
         detail: `${attempt.correctCount}/${attempt.totalQuestions} correct · ${attempt.difficulty} difficulty`,
       });
     },
-    [pushActivity, setQuizAttempts, setStats],
+    [pushActivity, setQuizAttempts],
   );
 
   const recordChatActivity = useCallback(
     (threadTitle: string, subject: string) => {
-      setStats((s) => ({ ...s, todayMinutes: s.todayMinutes + 4 }));
       pushActivity({
         type: 'chat',
         title: `Chatted about ${threadTitle}`,
         detail: `${subject} · AI Tutor session`,
       });
     },
-    [pushActivity, setStats],
+    [pushActivity],
   );
-
-  const resetDemoData = useCallback(() => {
-    setProfile(INITIAL_PROFILE);
-    setStats(INITIAL_STATS);
-    setCourses(INITIAL_COURSES);
-    setTasks(INITIAL_TASKS);
-    setActivity(INITIAL_ACTIVITY);
-    setChatThreads(INITIAL_CHAT_THREADS);
-    setSavedSummaries(INITIAL_SAVED_SUMMARIES);
-    setQuizAttempts(INITIAL_QUIZ_ATTEMPTS);
-  }, [
-    setActivity,
-    setChatThreads,
-    setCourses,
-    setProfile,
-    setQuizAttempts,
-    setSavedSummaries,
-    setStats,
-    setTasks,
-  ]);
 
   return {
     profile,
     setProfile,
-    stats,
     courses,
     tasks,
     activity,
@@ -194,6 +147,5 @@ export function useStudyStore() {
     deleteSummary,
     recordQuizAttempt,
     recordChatActivity,
-    resetDemoData,
   };
 }

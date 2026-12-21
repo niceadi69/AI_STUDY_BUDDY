@@ -4,22 +4,25 @@ import type { QuizDifficulty } from './validation.js';
 export interface StoredQuizQuestion {
   id: string;
   prompt: string;
-  options: [string, string, string, string];
+  options: string[];
   correctIndex: number;
   explanation: string;
+  type?: 'mcq' | 'tf' | 'short';
+  answer?: string;
 }
 
 export interface PublicQuizQuestion {
   id: string;
   prompt: string;
-  options: [string, string, string, string];
+  options: string[];
+  type?: 'mcq' | 'tf' | 'short';
 }
 
 export interface StoredQuizSession {
   quizId: string;
   title: string;
   subject: string;
-  difficulty: QuizDifficulty;
+  difficulty: QuizDifficulty | 'mixed';
   model: string;
   createdAt: number;
   expiresAt: number;
@@ -30,7 +33,7 @@ export interface PublicQuizSession {
   quizId: string;
   title: string;
   subject: string;
-  difficulty: QuizDifficulty;
+  difficulty: QuizDifficulty | 'mixed';
   questionCount: number;
   model: string;
   provider: 'groq';
@@ -41,18 +44,30 @@ export interface PublicQuizSession {
 export interface GradedQuestionResult {
   id: string;
   prompt: string;
-  options: [string, string, string, string];
+  options: string[];
   selectedIndex: number | null;
   correctIndex: number;
   isCorrect: boolean;
   explanation: string;
+  type?: 'mcq' | 'tf' | 'short';
+  selectedText?: string;
+  correctAnswer?: string;
+}
+
+export type QuizAnswer = number | string;
+function isCorrectAnswer(q: StoredQuizQuestion, answer: QuizAnswer | undefined): boolean {
+  if (q.type === 'short') {
+    const normalize = (s: string) => s.trim().toLocaleLowerCase().replace(/[.!?]+$/, '').replace(/\s+/g, ' ');
+    return typeof answer === 'string' && !!q.answer && normalize(answer) === normalize(q.answer);
+  }
+  return typeof answer === 'number' && answer === q.correctIndex;
 }
 
 export interface QuizGradeResult {
   quizId: string;
   title: string;
   subject: string;
-  difficulty: QuizDifficulty;
+  difficulty: QuizDifficulty | 'mixed';
   totalQuestions: number;
   correctCount: number;
   incorrectCount: number;
@@ -94,7 +109,7 @@ export class QuizSessionStore {
   public create(params: {
     title: string;
     subject: string;
-    difficulty: QuizDifficulty;
+    difficulty: QuizDifficulty | 'mixed';
     model: string;
     questions: Omit<StoredQuizQuestion, 'id'>[];
   }): PublicQuizSession {
@@ -114,6 +129,7 @@ export class QuizSessionStore {
       options: q.options,
       correctIndex: q.correctIndex,
       explanation: q.explanation,
+      ...(q.type ? { type: q.type, answer: q.answer } : {}),
     }));
 
     const session: StoredQuizSession = {
@@ -143,13 +159,31 @@ export class QuizSessionStore {
         id: q.id,
         prompt: q.prompt,
         options: q.options,
+        ...(q.type ? { type: q.type } : {}),
       })),
     };
   }
 
+  public retry(quizId: string, answers: Record<string, QuizAnswer>, missedOnly: boolean): PublicQuizSession | null {
+    this.pruneExpired();
+    const session = this.sessions.get(quizId);
+    if (!session) return null;
+    const questions = missedOnly
+      ? session.questions.filter((q) => !isCorrectAnswer(q, answers[q.id]))
+      : session.questions;
+    if (!questions.length) return null;
+    return this.create({
+      title: missedOnly ? session.title + ' (Missed Review)' : session.title,
+      subject: session.subject,
+      difficulty: session.difficulty,
+      model: session.model,
+      questions,
+    });
+  }
+
   public grade(
     quizId: string,
-    submittedAnswers: Record<string, number>,
+    submittedAnswers: Record<string, QuizAnswer>,
     durationSeconds: number,
   ): QuizGradeResult | null {
     this.pruneExpired();
@@ -168,10 +202,12 @@ export class QuizSessionStore {
         rawSelected >= 0 &&
         rawSelected <= 3;
 
-      const selectedIndex = hasValidAnswer ? rawSelected : null;
-      const isCorrect = selectedIndex === q.correctIndex;
+      const selectedIndex = hasValidAnswer && typeof rawSelected === 'number' && q.type !== 'short' &&
+        rawSelected < q.options.length ? rawSelected : null;
+      const selectedText = q.type === 'short' && typeof rawSelected === 'string' ? rawSelected : undefined;
+      const isCorrect = isCorrectAnswer(q, q.type === 'short' ? selectedText : selectedIndex ?? undefined);
 
-      if (selectedIndex === null) {
+      if (selectedIndex === null && !selectedText?.trim()) {
         unansweredCount += 1;
         incorrectCount += 1;
       } else if (isCorrect) {
@@ -188,6 +224,8 @@ export class QuizSessionStore {
         correctIndex: q.correctIndex,
         isCorrect,
         explanation: q.explanation,
+        ...(q.type ? { type: q.type } : {}),
+        ...(q.type === 'short' ? { selectedText: selectedText ?? '', correctAnswer: q.answer } : {}),
       };
     });
 

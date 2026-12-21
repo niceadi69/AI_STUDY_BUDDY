@@ -1,3 +1,4 @@
+import { useAuth } from '../../contexts/AuthProvider';
 import type { NavRoute, ThemeMode } from '../../types/study.ts';
 import { Badge } from '../ui/Badge.tsx';
 import { Button } from '../ui/Button.tsx';
@@ -26,8 +27,11 @@ const ROUTE_META: Record<NavRoute, { title: string; subtitle: string }> = {
   },
   quiz: {
     title: 'Quiz Generator',
-    subtitle: 'Practice curated topics or build quizzes straight from your notes',
+    subtitle: 'Build quizzes from your notes or course handouts',
   },
+  flashcards: { title: 'Flashcards', subtitle: 'Create decks and review cards with spaced repetition' },
+  planner: { title: 'Study Planner', subtitle: 'Plan your day and week around your study goals' },
+  documents: { title: 'Documents', subtitle: 'Manage study materials and use them with AI tools' },
 };
 
 export function TopBar({
@@ -38,6 +42,7 @@ export function TopBar({
   onQuickNavigate,
 }: TopBarProps) {
   const meta = ROUTE_META[activeRoute];
+  const { signOut } = useAuth();
 
   return (
     <header className="app-topbar">
@@ -92,6 +97,18 @@ export function TopBar({
           title={`Switch to ${theme === 'light' ? 'dark' : 'light'} mode`}
         >
           {theme === 'light' ? <MoonIcon size={17} /> : <SunIcon size={17} />}
+        </Button>
+        <Button
+          variant="secondary"
+          size="sm"
+          onClick={() => {
+            void signOut().catch((error) => {
+              console.error('Sign out failed:', error);
+              alert('Unable to sign out. Please try again.');
+            });
+          }}
+        >
+          Sign Out
         </Button>
       </div>
     </header>

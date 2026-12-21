@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from 'react';
-import { CHAT_STARTER_PROMPTS } from '../../data/sampleData.ts';
 import {
   ChatApiError,
   fetchBackendHealth,
@@ -7,6 +6,8 @@ import {
   type BackendHealth,
 } from '../../services/chatApi.ts';
 import type { ChatMessage, ChatThread, TutorMode } from '../../types/study.ts';
+import type { CourseLink } from '../../services/courses.ts';
+import { listDocuments, type StudyDocument } from '../../services/documentsApi.ts';
 import { Badge } from '../ui/Badge.tsx';
 import { Button } from '../ui/Button.tsx';
 import { Card } from '../ui/Card.tsx';
@@ -29,7 +30,9 @@ interface ChatPageProps {
   defaultMode: TutorMode;
   pendingPrompt: string | null;
   onConsumePendingPrompt: () => void;
-  onChatActivity: (threadTitle: string, subject: string) => void;
+  onChatActivity: (threadTitle: string, subject: string, id: string) => void;
+  course: CourseLink | null;
+  onSelectThread: (id: string | null, course?: CourseLink) => void;
   onToast: (text: string, variant?: 'success' | 'info' | 'warning' | 'error') => void;
   onSendToSummarizer: () => void;
 }
@@ -46,6 +49,8 @@ export function ChatPage({
   pendingPrompt,
   onConsumePendingPrompt,
   onChatActivity,
+  course,
+  onSelectThread,
   onToast,
   onSendToSummarizer,
 }: ChatPageProps) {
@@ -60,6 +65,28 @@ export function ChatPage({
   const abortRef = useRef<AbortController | null>(null);
 
   const activeThread = threads.find((t) => t.id === activeThreadId) ?? threads[0] ?? null;
+  const [documents, setDocuments] = useState<StudyDocument[]>([]);
+  const documentIds = activeThread?.documentIds ?? [];
+  const [documentError, setDocumentError] = useState('');
+  useEffect(() => {
+    let active = true;
+    void listDocuments().then((r) => { if (active) setDocuments(r.documents); })
+      .catch(() => { if (active) setDocumentError('Document library unavailable.'); });
+    return () => { active = false; };
+  }, []);
+  function toggleDocument(id: string) {
+    const next = documentIds.includes(id) ? documentIds.filter((x) => x !== id) : [...documentIds, id].slice(0, 3);
+    if (activeThread) onThreadsChange((prev) => prev.map((t) => t.id === activeThread.id ? { ...t, documentIds: next } : t));
+    else {
+      const id = crypto.randomUUID();
+      onThreadsChange((prev) => [{ id, title: 'Document study', subject: 'General', updatedAt: 'Just now',
+        mode, messages: [], course: course ?? undefined, documentIds: next }, ...prev]);
+      setActiveThreadId(id);
+    }
+  }
+  useEffect(() => {
+    onSelectThread(activeThread?.id ?? null, activeThread?.course);
+  }, [activeThread?.id, activeThread?.course, onSelectThread]);
 
   const initials =
     userName
@@ -106,16 +133,9 @@ export function ChatPage({
       subject: 'General',
       updatedAt: 'Just now',
       mode,
-      messages: [
-        {
-          id: `welcome-${Date.now()}`,
-          role: 'assistant',
-          content:
-            "Started a fresh **Groq-powered** study thread! Pick a tutor mode below (`Tutor`, `Socratic`, `Exam Prep`, or `Quick`) and ask me anything you're studying.",
-          timestamp: nowTimeLabel(),
-          mode,
-        },
-      ],
+      course: course ?? undefined,
+          documentIds,
+      messages: [],
     };
     onThreadsChange((prev) => [newThread, ...prev]);
     setActiveThreadId(newThread.id);
@@ -174,6 +194,7 @@ export function ChatPage({
         subject: 'Study Chat',
         updatedAt: 'Just now',
         mode,
+        course: course ?? undefined,
         messages: [
           {
             id: `u-${Date.now()}`,
@@ -242,6 +263,7 @@ export function ChatPage({
           mode: requestMode,
           subject: derivedSubject,
           history: historyPayload,
+          documentIds,
         },
         controller.signal,
       );
@@ -249,7 +271,7 @@ export function ChatPage({
       const assistantMessage: ChatMessage = {
         id: `a-${Date.now()}`,
         role: 'assistant',
-        content: result.reply,
+        content: result.reply + (result.documentNames?.length ? '\n\nDocuments consulted: ' + result.documentNames.join(', ') : ''),
         timestamp: nowTimeLabel(),
         mode: requestMode,
         model: result.model,
@@ -269,7 +291,7 @@ export function ChatPage({
       );
       setHealth({ ok: true, provider: 'groq', configured: true, model: result.model });
       setHealthChecked(true);
-      onChatActivity(derivedTitle, derivedSubject);
+      onChatActivity(derivedTitle, derivedSubject, assistantMessage.id);
     } catch (error) {
       if (error instanceof DOMException && error.name === 'AbortError') {
         return;
@@ -595,35 +617,6 @@ export function ChatPage({
               <p style={{ fontSize: 13.5, color: 'var(--text-muted)', marginTop: 6 }}>
                 Ask any concept question, compare theories, or ask follow-ups — powered by Groq.
               </p>
-              <div
-                style={{
-                  display: 'grid',
-                  gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))',
-                  gap: 10,
-                  marginTop: 20,
-                }}
-              >
-                {CHAT_STARTER_PROMPTS.map((prompt) => (
-                  <button
-                    key={prompt}
-                    type="button"
-                    onClick={() => void sendMessage(prompt)}
-                    style={{
-                      padding: '11px 14px',
-                      borderRadius: 'var(--radius-md)',
-                      border: '1px solid var(--border-default)',
-                      background: 'var(--bg-surface-muted)',
-                      color: 'var(--text-primary)',
-                      fontSize: 12.5,
-                      fontWeight: 500,
-                      textAlign: 'left',
-                      transition: 'all var(--transition-fast)',
-                    }}
-                  >
-                    {prompt}
-                  </button>
-                ))}
-              </div>
             </div>
           ) : (
             <>
@@ -640,30 +633,6 @@ export function ChatPage({
                   />
                 );
               })}
-
-              {/* Quick suggestion chips on short threads */}
-              {activeThread.messages.length <= 3 && !isTyping && (
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, paddingLeft: 45 }}>
-                  {CHAT_STARTER_PROMPTS.slice(0, 3).map((prompt) => (
-                    <button
-                      key={prompt}
-                      type="button"
-                      onClick={() => void sendMessage(prompt)}
-                      style={{
-                        padding: '6px 12px',
-                        borderRadius: 999,
-                        border: '1px solid var(--accent-border)',
-                        background: 'var(--accent-soft)',
-                        color: 'var(--accent-text)',
-                        fontSize: 12,
-                        fontWeight: 600,
-                      }}
-                    >
-                      {prompt}
-                    </button>
-                  ))}
-                </div>
-              )}
 
               {isTyping && (
                 <div style={{ display: 'flex', alignItems: 'center', gap: 11 }}>
@@ -709,6 +678,19 @@ export function ChatPage({
           )}
         </div>
 
+        <details className="chat-documents">
+          <summary>Document context · {documentIds.length} selected</summary>
+          {documentError && <p role="alert">{documentError}</p>}
+          {!documents.length && !documentError && <p>No documents available. Upload materials in Documents.</p>}
+          {documents.filter((d) => d.status === 'ready').map((d) => <label key={d.id}>
+            <input type="checkbox" checked={documentIds.includes(d.id)}
+              disabled={documentIds.length >= 3 && !documentIds.includes(d.id)} onChange={() => toggleDocument(d.id)} /> {d.name}
+          </label>)}
+          {documentIds.some((id) => !documents.some((d) => d.id === id && d.status === 'ready')) &&
+            <Button size="sm" onClick={() => activeThread && onThreadsChange((prev) => prev.map((t) =>
+              t.id === activeThread.id ? { ...t, documentIds: [] } : t))}>Clear unavailable selection</Button>}
+          <p>Choose up to three documents.</p>
+        </details>
         {/* Composer */}
         <ChatComposer
           value={draft}
