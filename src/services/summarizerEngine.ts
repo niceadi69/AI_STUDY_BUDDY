@@ -123,7 +123,7 @@ export function summarizeNotesLocally(options: SummarizeOptions): SummaryResult 
   const originalWords = countWords(cleanedText);
   const sentences = splitSentences(cleanedText);
 
-  const targetCount = length === 'concise' ? 3 : length === 'balanced' ? 5 : 7;
+  const targetCount = length === 'short' ? 3 : length === 'medium' ? 5 : 7;
   const fallbackSentences = sentences.length > 0 ? sentences : [cleanedText];
 
   // Build frequency table
@@ -141,7 +141,7 @@ export function summarizeNotesLocally(options: SummarizeOptions): SummaryResult 
 
   const keyPoints = pickedIndices.map((idx) => fallbackSentences[idx]);
   const overview = keyPoints.slice(0, 2).join(' ');
-  const keyTerms = extractKeyTerms(fallbackSentences, frequencies, length === 'concise' ? 3 : 5);
+  const keyTerms = extractKeyTerms(fallbackSentences, frequencies, length === 'short' ? 3 : 5);
 
   const studyQuestions = [
     ...keyTerms.slice(0, 3).map((t) => `In your own words, what role does "${t.term}" play here?`),
@@ -173,21 +173,40 @@ export function summarizeNotesLocally(options: SummarizeOptions): SummaryResult 
 }
 
 export function summaryToMarkdown(summary: SummaryResult): string {
-  const sections = [
+  const sections: string[] = [
     `# ${summary.title}`,
-    `**Subject:** ${summary.subject} · **Style:** ${summary.style} · **Compression:** ${summary.originalWords} → ${summary.summaryWords} words`,
+    `**Subject:** ${summary.subject} · **Length:** ${summary.length}${summary.model ? ` · **Model:** ${summary.model}` : ''}`,
     '',
-    '## Overview',
+    '## Concise Summary',
     summary.overview,
     '',
-    '## Key Takeaways',
+    '## Important Points',
     ...summary.keyPoints.map((p) => `- ${p}`),
-    '',
-    '## Key Terms',
-    ...summary.keyTerms.map((t) => `- **${t.term}:** ${t.definition}`),
-    '',
-    '## Self-Check Questions',
-    ...summary.studyQuestions.map((q, idx) => `${idx + 1}. ${q}`),
   ];
+
+  if (summary.keyTerms.length > 0) {
+    sections.push(
+      '',
+      '## Key Definitions',
+      ...summary.keyTerms.map((t) => `- **${t.term}:** ${t.definition}`),
+    );
+  }
+
+  if (summary.takeaways && summary.takeaways.length > 0) {
+    sections.push(
+      '',
+      '## Important Takeaways',
+      ...summary.takeaways.map((t) => `- ${t}`),
+    );
+  }
+
+  if (summary.difficultConcepts && summary.difficultConcepts.length > 0) {
+    sections.push(
+      '',
+      '## Difficult Concepts Explained Simply',
+      ...summary.difficultConcepts.map((c) => `- **${c.concept}:** ${c.simpleExplanation}`),
+    );
+  }
+
   return sections.join('\n');
 }

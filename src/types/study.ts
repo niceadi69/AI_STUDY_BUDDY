@@ -4,7 +4,7 @@ export type ThemeMode = 'light' | 'dark';
 
 export type TutorMode = 'tutor' | 'socratic' | 'exam' | 'quick';
 
-export type SummaryLength = 'concise' | 'balanced' | 'detailed';
+export type SummaryLength = 'short' | 'medium' | 'detailed';
 
 export type SummaryStyle = 'bullets' | 'cornell' | 'flashcards';
 
@@ -87,6 +87,11 @@ export interface FlashcardPair {
   back: string;
 }
 
+export interface DifficultConcept {
+  concept: string;
+  simpleExplanation: string;
+}
+
 export interface SummaryResult {
   id: string;
   title: string;
@@ -95,14 +100,18 @@ export interface SummaryResult {
   overview: string;
   keyPoints: string[];
   keyTerms: { term: string; definition: string }[];
+  takeaways?: string[];
+  difficultConcepts?: DifficultConcept[];
   studyQuestions: string[];
   flashcards: FlashcardPair[];
-  length: SummaryLength;
+  length: SummaryLength | 'concise' | 'balanced';
   style: SummaryStyle;
   originalWords: number;
   summaryWords: number;
   savedMinutes: number;
   createdAt: string;
+  model?: string;
+  provider?: 'groq' | 'local';
 }
 
 export interface SampleNote {

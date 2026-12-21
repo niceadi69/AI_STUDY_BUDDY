@@ -266,6 +266,23 @@ export const INITIAL_SAVED_SUMMARIES: SummaryResult[] = [
         definition: 'High-energy electron carriers that shuttle electrons to the electron transport chain.',
       },
     ],
+    takeaways: [
+      'Oxidative phosphorylation generates the overwhelming majority of ATP (~26–28 of 30–32 total).',
+      'Glycolysis is the only stage that works without oxygen and happens outside the mitochondria.',
+      'Oxygen is essential strictly because it accepts spent electrons at the end of the transport chain.',
+    ],
+    difficultConcepts: [
+      {
+        concept: 'Proton-motive force',
+        simpleExplanation:
+          'Picture water trapped behind a hydroelectric dam: the cell pumps protons into one side so their rush back through ATP synthase spins out ATP energy.',
+      },
+      {
+        concept: 'NADH and FADH2 as electron carriers',
+        simpleExplanation:
+          'Think of them like rechargeable delivery trucks that pick up high-energy electrons from breaking down sugar and drop them off at the mitochondrial power plant.',
+      },
+    ],
     studyQuestions: [
       'Why does glycolysis still function during anaerobic fermentation?',
       'What happens to ATP yield immediately if oxygen is removed from the electron transport chain?',
@@ -288,12 +305,13 @@ export const INITIAL_SAVED_SUMMARIES: SummaryResult[] = [
         back: 'The electrochemical proton (H⁺) gradient across the inner mitochondrial membrane.',
       },
     ],
-    length: 'balanced',
+    length: 'medium',
     style: 'bullets',
     originalWords: 238,
     summaryWords: 82,
     savedMinutes: 4,
     createdAt: 'Yesterday',
+    provider: 'local',
   },
 ];
 
