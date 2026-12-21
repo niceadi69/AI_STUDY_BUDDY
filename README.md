@@ -1,32 +1,162 @@
-# React + TypeScript + Vite
+# 📚 AI Study Buddy
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+**Your personal AI-powered learning companion.**
 
-Currently, two official plugins are available:
+AI Study Buddy is a full-stack learning platform designed to make studying smarter, easier, and more interactive. It uses AI to help students understand concepts, summarize lengthy study materials, and test their knowledge through interactive quizzes.
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+## ✨ Features
 
-## React Compiler
+### 🤖 AI Study Assistant
+- Ask questions and get AI-powered explanations.
+- Get help understanding difficult concepts.
+- Interactive chat interface for a more natural learning experience.
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+### 📝 AI Notes Summarizer
+- Turn lengthy study notes into concise summaries.
+- Extract important concepts and key information.
+- Make revision faster and more efficient.
 
-## Expanding the Oxlint configuration
+### 🧠 AI Quiz Generator
+- Generate quizzes from your study material.
+- Choose the number of questions and difficulty level.
+- Test your knowledge with interactive questions.
+- Review your answers and see your results.
 
-If you are developing a production application, we recommend enabling type-aware lint rules by installing `tsrs` and editing `.oxlintrc.json`:
+### 📊 Student Dashboard
+- A centralized dashboard for your learning activities.
+- Clean, intuitive interface.
+- Designed to make studying more organized.
 
-```json
-{
-  "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "plugins": ["react", "typescript", "oxc"],
-  "options": {
-    "typeAware": true
-  },
-  "rules": {
-    "react/rules-of-hooks": "error",
-    "react/only-export-components": ["warn", { "allowConstantExport": true }]
-  }
-}
+## 🛠️ Tech Stack
+
+| Technology | Purpose |
+|---|---|
+| React | Frontend UI |
+| TypeScript | Type-safe development |
+| Vite | Frontend tooling |
+| Node.js | Backend runtime |
+| Express.js | Backend API |
+| Groq API | AI-powered responses |
+| CSS | Styling and responsive UI |
+
+## 📁 Project Structure
+
+```text
+ai-study-buddy/
+│
+├── public/
+│
+├── src/
+│   ├── components/
+│   │   ├── chat/
+│   │   ├── dashboard/
+│   │   ├── quiz/
+│   │   ├── summarizer/
+│   │   ├── layout/
+│   │   └── ui/
+│   │
+│   ├── App.tsx
+│   └── ...
+│
+├── server/
+│   ├── src/
+│   │   ├── config.ts
+│   │   ├── groqClient.ts
+│   │   ├── index.ts
+│   │   ├── rateLimiter.ts
+│   │   └── validation.ts
+│   │
+│   └── .env.example
+│
+├── package.json
+└── README.md
 ```
 
-See the [Oxlint rules documentation](https://oxc.rs/docs/guide/usage/linter/rules) for the full list of rules and categories.
+## ⚙️ Getting Started
+
+Follow these steps to run the project locally.
+
+### 1. Clone the repository
+
+```bash
+git clone https://github.com/niceadi69/ai-study-buddy.git
+cd ai-study-buddy
+```
+
+### 2. Install frontend dependencies
+
+```bash
+npm install
+```
+
+### 3. Install backend dependencies
+
+```bash
+cd server
+npm install
+cd ..
+```
+
+### 4. Configure environment variables
+
+Create a `.env` file inside the `server` directory.
+
+Use the provided `.env.example` as a reference.
+
+```env
+GROQ_API_KEY=your_groq_api_key
+PORT=3001
+```
+
+Add any other variables required by your `.env.example`.
+
+Get your API key from [Groq Console](https://console.groq.com/).
+
+**Important:** Never share or upload your actual API key. Keep it in your local `.env` file.
+
+### 5. Start the backend
+
+```bash
+cd server
+npm run dev
+```
+
+### 6. Start the frontend
+
+Open another terminal in the project root:
+
+```bash
+npm run dev
+```
+
+Open the local URL displayed by Vite in your browser.
+
+## 🔐 Security
+
+- API keys are stored in backend environment variables.
+- AI requests are handled through the backend.
+- Input validation and rate limiting help protect API endpoints.
+- Actual environment files are excluded from version control.
+
+## 🚧 Future Improvements
+
+- [ ] User authentication and personal accounts
+- [ ] Database integration for saving notes, chats, and quizzes
+- [ ] Persistent study history
+- [ ] PDF upload and summarization
+- [ ] Personalized learning recommendations
+- [ ] Deployment and public access
+
+## 🎯 Project Goal
+
+The goal of AI Study Buddy is to explore how generative AI can improve everyday learning by bringing tutoring, summarization, and knowledge assessment together in one platform.
+
+## 👨‍💻 Built With
+
+Built as a full-stack AI project to explore modern web development, backend integration, and practical applications of generative AI.
+
+---
+
+⭐ If you find this project interesting, consider giving it a star!
+
+**Made with ❤️ and AI.**
