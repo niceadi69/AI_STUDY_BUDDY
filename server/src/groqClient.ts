@@ -1,4 +1,5 @@
-import Groq from 'groq-sdk';
+import { Groq } from 'groq-sdk';
+import type { ChatCompletionMessageParam } from 'groq-sdk/resources/chat/completions';
 import type { ServerConfig } from './config.js';
 import {
   groundedQuestions, HandoutVerificationError, verifyHandoutSupport,
@@ -263,7 +264,7 @@ export class GroqStudyService {
   }): Promise<ChatCompletionResult> {
     const client = this.ensureClient();
 
-    const messages: Groq.Chat.ChatCompletionMessageParam[] = [
+    const messages: ChatCompletionMessageParam[] = [
       {
         role: 'system',
         content: buildSystemPrompt(params.mode, params.subject) + (params.documents?.length
