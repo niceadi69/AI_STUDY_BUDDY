@@ -1,5 +1,5 @@
 import cors from 'cors';
-import express, { type NextFunction, type Request, type Response } from 'express';
+import express, { type NextFunction, type Request, type RequestHandler, type Response } from 'express';
 import * as helmetModule from 'helmet';
 import { loadConfig } from './config.js';
 import { GroqServiceError, GroqStudyService } from './groqClient.js';
@@ -34,7 +34,9 @@ const app = express();
 
 // Security & middleware
 app.disable('x-powered-by');
-app.use(helmetModule.default());
+// Vercel's Node type checker can resolve this ESM default as a CJS namespace.
+const createHelmet = helmetModule.default as unknown as () => RequestHandler;
+app.use(createHelmet());
 
 const allowedOrigins = new Set(
   config.corsOrigin
