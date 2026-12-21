@@ -1,6 +1,6 @@
 import cors from 'cors';
 import express, { type NextFunction, type Request, type Response } from 'express';
-import helmet from 'helmet';
+import * as helmetModule from 'helmet';
 import { loadConfig } from './config.js';
 import { GroqServiceError, GroqStudyService } from './groqClient.js';
 import { QuizSessionStore } from './quizStore.js';
@@ -34,7 +34,7 @@ const app = express();
 
 // Security & middleware
 app.disable('x-powered-by');
-app.use(helmet());
+app.use(helmetModule.default());
 
 const allowedOrigins = new Set(
   config.corsOrigin
